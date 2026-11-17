@@ -16,19 +16,25 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Erst bauen, wenn das Android-Projekt im Repository liegt
-    if: ${{ hashFiles('gradlew') != '' }}
     steps:
       - uses: actions/checkout@v4
 
+      # Erst bauen, wenn das Android-Projekt im Repository liegt
+      - name: Projekt vorhanden?
+        run: |
+          if [ -f gradlew ]; then echo "HAS_PROJECT=true" >> "$GITHUB_ENV"; else echo "Noch kein Android-Projekt – nichts zu bauen."; fi
+
       - uses: actions/setup-java@v4
+        if: env.HAS_PROJECT == 'true'
         with:
           distribution: temurin
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_PROJECT == 'true'
 
       - name: Versionsnummer festlegen
+        if: env.HAS_PROJECT == 'true'
         id: version
         run: |
           base=$(grep -E '^nextBuild=' version.properties | cut -d= -f2 | tr -d '[:space:]')
@@ -38,6 +44,7 @@ jobs:
           echo "SUNFLIX_BUILD=$build" >> "$GITHUB_ENV"
 
       - name: Geheime Werte (OpenRouter-Schlüssel) bereitstellen
+        if: env.HAS_PROJECT == 'true'
         env:
           OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
         run: |
@@ -45,19 +52,23 @@ jobs:
           echo "openrouter.key=$OPENROUTER_KEY" >> local.properties
 
       - name: Android-Lizenzen akzeptieren
+        if: env.HAS_PROJECT == 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: App bauen
+        if: env.HAS_PROJECT == 'true'
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --console=plain --stacktrace
 
       - name: APK umbenennen
+        if: env.HAS_PROJECT == 'true'
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
 
       - name: Release veröffentlichen
+        if: env.HAS_PROJECT == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ steps.version.outputs.build }}
