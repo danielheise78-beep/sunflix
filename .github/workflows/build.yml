@@ -1,0 +1,68 @@
+name: Sunflix bauen
+
+# Baut bei jedem Push auf main eine neue Version „Sunflix 1.N“ und veröffentlicht sie als Release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Erst bauen, wenn das Android-Projekt im Repository liegt
+    if: ${{ hashFiles('gradlew') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Versionsnummer festlegen
+        id: version
+        run: |
+          base=$(grep -E '^nextBuild=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          build=$(( ${base:-0} + ${{ github.run_number }} - 1 ))
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "name=Sunflix 1.$build" >> "$GITHUB_OUTPUT"
+          echo "SUNFLIX_BUILD=$build" >> "$GITHUB_ENV"
+
+      - name: Geheime Werte (OpenRouter-Schlüssel) bereitstellen
+        env:
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          echo "openrouter.key=$OPENROUTER_KEY" >> local.properties
+
+      - name: Android-Lizenzen akzeptieren
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: App bauen
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --console=plain --stacktrace
+
+      - name: APK umbenennen
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
+
+      - name: Release veröffentlichen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ steps.version.outputs.build }}
+          name: ${{ steps.version.outputs.name }}
+          body: |
+            ${{ github.event.head_commit.message }}
+          files: out/*.apk
+          make_latest: true
