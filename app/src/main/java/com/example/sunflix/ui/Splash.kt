@@ -56,6 +56,7 @@ fun SplashOverlay(onDone: () -> Unit) {
         if (player != null) runCatching { if (!player.isPlaying) player.release() }
     }
 
+    val sun = SunYellow
     Box(
         Modifier.fillMaxSize().alpha(fade.value).background(Night).clickable { onDone() },
         contentAlignment = Alignment.Center
@@ -70,15 +71,15 @@ fun SplashOverlay(onDone: () -> Unit) {
                     val inner = r * 1.35f
                     val outer = inner + r * 0.9f * rays.value
                     drawLine(
-                        SunYellow.copy(alpha = rays.value),
+                        sun.copy(alpha = rays.value),
                         Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
                         Offset(c.x + outer * cos(a).toFloat(), c.y + outer * sin(a).toFloat()),
                         strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round
                     )
                 }
                 // Leuchten + Sonne
-                drawCircle(Brush.radialGradient(listOf(SunYellow.copy(alpha = 0.35f * rise.value), Color.Transparent), c, r * 3f), r * 3f, c)
-                drawCircle(SunYellow, r * rise.value.coerceAtLeast(0.05f), c)
+                drawCircle(Brush.radialGradient(listOf(sun.copy(alpha = 0.35f * rise.value), Color.Transparent), c, r * 3f), r * 3f, c)
+                drawCircle(sun, r * rise.value.coerceAtLeast(0.05f), c)
             }
             Spacer(Modifier.height(12.dp))
             Box(Modifier.alpha(rays.value)) { SunflixWordmark() }

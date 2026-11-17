@@ -71,7 +71,7 @@ fun LoginScreen(store: SessionStore, onCancel: (() -> Unit)? = null, onLoggedIn:
         Spacer(Modifier.height(48.dp))
         SunflixWordmark()
         Spacer(Modifier.height(8.dp))
-        Text("Mit deinem Emby-Server verbinden", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Mit deinem Emby- oder Jellyfin-Server verbinden", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
 
         val fieldMod = Modifier.fillMaxWidth().widthIn(max = 480.dp)

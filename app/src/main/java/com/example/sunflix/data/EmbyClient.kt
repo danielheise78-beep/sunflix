@@ -28,7 +28,11 @@ class EmbyClient(
     val token: String? = null,
 ) {
     val baseUrl: String = normalize(serverUrl)
-    private val api = "$baseUrl/emby"
+    /** true = Jellyfin-Server (wird beim ersten Aufruf erkannt und gespeichert) */
+    val isJellyfin: Boolean get() = ServerKind.isJellyfin(baseUrl) == true
+    private val api: String get() = if (isJellyfin) baseUrl else "$baseUrl/emby"
+    /** Schlüssel-Parameter für Links (Bilder, Streams) */
+    private val keyName: String get() = if (isJellyfin) "ApiKey" else "api_key"
 
     companion object {
         private const val FIELDS = "Overview,Path,ProductionYear,Genres,CommunityRating,OfficialRating,PrimaryImageAspectRatio" +
@@ -50,14 +54,19 @@ class EmbyClient(
 
     private suspend fun call(method: String, path: String, body: JSONObject? = null): String =
         withContext(Dispatchers.IO) {
+            if (ServerKind.isJellyfin(baseUrl) == null) ServerKind.detect(baseUrl)
             val conn = URL(api + path).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = method
                 conn.connectTimeout = 10_000
                 conn.readTimeout = 30_000
                 conn.setRequestProperty("Accept", "application/json")
-                conn.setRequestProperty("X-Emby-Authorization", authHeader())
-                token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+                if (isJellyfin) {
+                    conn.setRequestProperty("Authorization", authHeader())
+                } else {
+                    conn.setRequestProperty("X-Emby-Authorization", authHeader())
+                    token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+                }
                 if (body != null) {
                     conn.doOutput = true
                     conn.setRequestProperty("Content-Type", "application/json")
@@ -68,7 +77,7 @@ class EmbyClient(
                     throw EmbyException(
                         when (code) {
                             401 -> "Anmeldung fehlgeschlagen – Benutzer oder Passwort falsch"
-                            404 -> "Emby-Server nicht gefunden (404) – Adresse prüfen"
+                            404 -> "Server nicht gefunden (404) – Adresse prüfen"
                             else -> "Serverfehler ($code)"
                         }
                     )
@@ -285,7 +294,7 @@ class EmbyClient(
 
     /** Direkte URL einer Untertitelspur (für den Player). */
     fun subtitleUrl(itemId: String, track: SubtitleTrack): String =
-        "$api/Videos/$itemId/${track.mediaSourceId}/Subtitles/${track.index}/Stream.srt?api_key=$token"
+        "$api/Videos/$itemId/${track.mediaSourceId}/Subtitles/${track.index}/Stream.srt?$keyName=$token"
 
     /** Untertitel als SRT (Emby wandelt ASS/VTT usw. automatisch um). */
     suspend fun subtitleSrt(itemId: String, track: SubtitleTrack): String =
@@ -352,13 +361,13 @@ class EmbyClient(
 
     fun imageUrl(itemId: String, tag: String?, type: String = "Primary", maxHeight: Int = 450): String =
         "$api/Items/$itemId/Images/$type?maxHeight=$maxHeight&quality=90" +
-            (tag?.let { "&tag=$it" } ?: "") + (token?.let { "&api_key=$it" } ?: "")
+            (tag?.let { "&tag=$it" } ?: "") + (token?.let { "&$keyName=$it" } ?: "")
 
     /** Originaldatei ohne Umwandlung (schnell, beste Qualität). */
     fun directStreamUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
         "$api/Videos/${item.id}/stream${source?.container?.let { ".$it" } ?: ""}?Static=true" +
             (source?.let { "&MediaSourceId=${it.id}" } ?: "") +
-            "&DeviceId=$deviceId&api_key=$token"
+            "&DeviceId=$deviceId&$keyName=$token"
 
     /** Vom Server umgewandelt (HLS) – für DVD-/BD-Ordner und problematische Formate. */
     fun hlsUrl(
@@ -369,24 +378,24 @@ class EmbyClient(
     ): String =
         "$api/Videos/${item.id}/master.m3u8?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "&VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
-            "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId&api_key=$token"
+            "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId&$keyName=$token"
 
     /** Kurzer Tonausschnitt als MP3 ab einer Position (für die Song-Erkennung). */
     fun audioSnippetUrl(itemId: String, startMs: Long): String =
         "$api/Videos/$itemId/stream.mp3?AudioCodec=mp3&AudioBitrate=128000&MaxAudioChannels=2" +
-            "&StartTimeTicks=${startMs * 10_000}&DeviceId=$deviceId&PlaySessionId=${UUID.randomUUID()}&api_key=$token"
+            "&StartTimeTicks=${startMs * 10_000}&DeviceId=$deviceId&PlaySessionId=${UUID.randomUUID()}&$keyName=$token"
 
     /** Kleinere Download-Version: vom Server auf H.264 720p ~2 Mbit/s umgewandelt. */
     fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
         "$api/Videos/${item.id}/stream.mp4?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "VideoCodec=h264&AudioCodec=aac&VideoBitrate=2000000&AudioBitrate=128000&MaxAudioChannels=2" +
-            "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId&api_key=$token"
+            "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId&$keyName=$token"
 
     /**
      * Rohe ISO-Datei für die VLC-Engine (mit Menü).
      * Der Emby-Benutzer braucht dafür die Berechtigung „Medien herunterladen“.
      */
-    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download?api_key=$token"
+    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download?$keyName=$token"
 }
 
 /** Sortierungen wie in der Emby-App. defaultDescending = sinnvolle Standardrichtung. */

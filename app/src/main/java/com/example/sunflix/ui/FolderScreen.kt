@@ -1,5 +1,7 @@
 package com.example.sunflix.ui
 
+import androidx.compose.foundation.lazy.items as listItems
+
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.clickable
@@ -180,7 +182,7 @@ private fun FolderContent(list: List<EmbyItem>, client: EmbyClient, onOpen: (Emb
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         when (view) {
             "list" -> androidx.compose.foundation.lazy.LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 36.dp, top = 8.dp, bottom = 16.dp)) {
-                androidx.compose.foundation.lazy.items(list, key = { it.id }) { item -> ListRow(item, client) { onOpen(item) } }
+                listItems(list, key = { it.id }) { item -> ListRow(item, client) { onOpen(item) } }
             }
             else -> {
                 val wideView = view == "wide"

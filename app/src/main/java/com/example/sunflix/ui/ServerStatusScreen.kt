@@ -67,7 +67,7 @@ fun ServerStatusScreen(client: EmbyClient, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "📡 Server-Status", onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            info?.let { ServerCard(it) }
+            info?.let { ServerCard(it, client.isJellyfin) }
 
             error?.let { Text(it, Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.error) }
 
@@ -111,13 +111,13 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun ServerCard(info: ServerInfo) {
+private fun ServerCard(info: ServerInfo, jellyfin: Boolean = false) {
     Column(
         Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface).padding(14.dp)
     ) {
         Text(info.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         Text(
-            listOfNotNull("Emby ${info.version}", info.os).joinToString(" · "),
+            listOfNotNull("${if (jellyfin) "Jellyfin" else "Emby"} ${info.version}", info.os).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

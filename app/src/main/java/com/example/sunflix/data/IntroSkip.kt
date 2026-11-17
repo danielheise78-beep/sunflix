@@ -44,6 +44,19 @@ object IntroSkip {
                 }
             }
         }
+        // Jellyfin 10.10+: Media-Segmente (z. B. vom Intro-Skipper-Plugin)
+        if (client.isJellyfin && introEnd == null) runCatching {
+            val arr = JSONObject(client.rawGet("/MediaSegments/${item.id}")).optJSONArray("Items")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val s = arr.getJSONObject(i)
+                val start = s.optLong("StartTicks") / 10_000
+                val end = s.optLong("EndTicks") / 10_000
+                when (s.optString("Type")) {
+                    "Intro" -> { introStart = start; introEnd = end }
+                    "Outro" -> if (credits == null) credits = start
+                }
+            }
+        }
         if (introEnd == null && item.seriesId != null) {
             val p = prefs(context)
             val end = p.getLong("end_${item.seriesId}", -1)
