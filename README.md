@@ -12,3 +12,4 @@ Benötigte Repository-Secrets:
 | Secret | Inhalt |
 |---|---|
 | `OPENROUTER_KEY` | API-Schlüssel für die KI-Funktionen (optional) |
+| `UPDATE_TOKEN` | GitHub-Token (fine-grained, nur dieses Repo, *Contents: Read-only*) – damit sich die App selbst aktualisieren kann |
