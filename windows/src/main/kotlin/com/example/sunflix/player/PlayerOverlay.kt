@@ -1,0 +1,367 @@
+package com.example.sunflix.player
+
+import android.content.AppContext
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.sunflix.data.IntroSkip
+import com.example.sunflix.data.SessionStore
+import com.example.sunflix.ui.theme.Night
+import com.example.sunflix.ui.theme.SunYellow
+import kotlinx.coroutines.delay
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+
+/** Steuert das Hauptfenster (Vollbild) aus dem Player heraus. */
+object WindowControl {
+    var toggleFullscreen: () -> Unit = {}
+    var setFullscreen: (Boolean) -> Unit = {}
+    var isFullscreen: () -> Boolean = { false }
+}
+
+private class PlayerUi {
+    var playing by mutableStateOf(false)
+    var buffering by mutableStateOf(true)
+    var timeMs by mutableLongStateOf(0L)
+    var lengthMs by mutableLongStateOf(0L)
+    var volume by mutableIntStateOf(100)
+    var muted by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var aspect by mutableFloatStateOf(0f)
+}
+
+/** Eingebauter Player über dem ganzen Fenster. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
+    val context = AppContext
+    val ui = remember(req) { PlayerUi() }
+    val frames = remember(req) { VideoFrames() }
+    val player = remember(req) { VlcEngine.newPlayer() }
+    val seriesId = remember(req) { mutableStateOf<String?>(null) }
+    val reporter = remember(req) { req.itemId?.let { PlaybackReporter(context, it, req.url) } }
+    val wasFullscreen = remember { WindowControl.isFullscreen() }
+
+    if (player == null) {
+        ExternalFallback(req, VlcEngine.error, onClose)
+        return
+    }
+
+    DisposableEffect(req) {
+        WindowControl.setFullscreen(true)
+        player.videoSurface().set(frames.surface)
+        player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+            override fun playing(mediaPlayer: MediaPlayer) {
+                ui.playing = true; ui.buffering = false
+                reporter?.start({ ui.timeMs }, { !ui.playing })
+                reporter?.pauseChanged(ui.timeMs, false)
+            }
+            override fun paused(mediaPlayer: MediaPlayer) { ui.playing = false; reporter?.pauseChanged(ui.timeMs, true) }
+            override fun stopped(mediaPlayer: MediaPlayer) { ui.playing = false }
+            override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) { ui.buffering = newCache < 100f }
+            override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) { ui.timeMs = newTime }
+            override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) { ui.lengthMs = newLength }
+            override fun videoOutput(mediaPlayer: MediaPlayer, newCount: Int) {
+                mediaPlayer.submit { ui.aspect = displayAspect(mediaPlayer) }
+            }
+            override fun finished(mediaPlayer: MediaPlayer) { javax.swing.SwingUtilities.invokeLater { onClose() } }
+            override fun error(mediaPlayer: MediaPlayer) {
+                ui.buffering = false
+                ui.error = if (req.disc) "Die Disc konnte nicht geöffnet werden.\nPrüfe, ob dein Benutzer „Medien herunterladen“ darf " +
+                    "und ob die Disc nicht kopiergeschützt ist." else "Wiedergabe fehlgeschlagen."
+            }
+        })
+        val options = buildList {
+            addAll(req.options)
+            if (req.startMs > 0) add(":start-time=${req.startMs / 1000}")
+            req.subtitleFile?.let { add(":sub-file=$it") }
+        }
+        player.media().play(req.url, *options.toTypedArray())
+        onDispose {
+            reporter?.stop(ui.timeMs)
+            val p = player
+            Thread { runCatching { p.controls().stop(); p.release() } }.start()
+            if (!wasFullscreen) WindowControl.setFullscreen(false)
+        }
+    }
+    LaunchedEffect(req) {
+        req.itemId?.let { id ->
+            seriesId.value = runCatching { SessionStore(context).client()?.item(id)?.seriesId }.getOrNull()
+        }
+    }
+
+    fun togglePause() { if (ui.playing) player.controls().pause() else player.controls().play() }
+    fun seekTo(ms: Long) {
+        val from = ui.timeMs
+        player.controls().setTime(ms)
+        ui.timeMs = ms
+        IntroSkip.learnFromSeek(context, seriesId.value, from, ms)
+    }
+    fun seekBy(delta: Long) { if (ui.lengthMs > 0) seekTo((ui.timeMs + delta).coerceIn(0L, ui.lengthMs)) }
+    fun setVolume(v: Int) { ui.volume = v.coerceIn(0, 150); player.audio().setVolume(ui.volume) }
+    fun openDiscMenu() {
+        val idx = runCatching {
+            player.titles().titleDescriptions().indexOfFirst { t ->
+                t.javaClass.methods.firstOrNull { it.name == "isMenu" || it.name == "menu" }?.invoke(t) == true
+            }
+        }.getOrDefault(-1)
+        player.titles().setTitle(if (idx >= 0) idx else 0)
+    }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val inMenuLikely = req.disc && ui.lengthMs < 10 * 60 * 1000L
+    LaunchedEffect(lastMove, ui.playing, inMenuLikely) {
+        controlsVisible = true
+        if (ui.playing && !inMenuLikely) { delay(3500); controlsVisible = false }
+    }
+
+    BackHandler { onClose() }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .focusRequester(focus).focusable()
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastMove = System.currentTimeMillis()
+                when (e.key) {
+                    Key.Spacebar, Key.MediaPlayPause, Key.K -> { togglePause(); true }
+                    Key.DirectionLeft -> { if (req.disc && inMenuLikely) player.menu().left() else seekBy(if (e.isShiftPressed) -60_000 else -10_000); true }
+                    Key.DirectionRight -> { if (req.disc && inMenuLikely) player.menu().right() else seekBy(if (e.isShiftPressed) 60_000 else 30_000); true }
+                    Key.DirectionUp -> { if (req.disc && inMenuLikely) player.menu().up() else setVolume(ui.volume + 10); true }
+                    Key.DirectionDown -> { if (req.disc && inMenuLikely) player.menu().down() else setVolume(ui.volume - 10); true }
+                    Key.Enter, Key.NumPadEnter -> { if (req.disc) player.menu().activate() else togglePause(); true }
+                    Key.M -> { ui.muted = !ui.muted; player.audio().setMute(ui.muted); true }
+                    Key.F, Key.F11 -> { WindowControl.toggleFullscreen(); true }
+                    Key.Escape, Key.Backspace -> { onClose(); true }
+                    else -> false
+                }
+            }
+            .onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() }
+            .pointerInput(req) {
+                detectTapGestures(
+                    onTap = { togglePause(); lastMove = System.currentTimeMillis() },
+                    onDoubleTap = { WindowControl.toggleFullscreen() }
+                )
+            }
+            .then(if (controlsVisible || !ui.playing) Modifier else Modifier.pointerHoverIcon(hiddenCursor))
+    ) {
+        // Video
+        frames.frame?.let { img ->
+            val aspect = if (ui.aspect > 0f) ui.aspect else frames.width.toFloat() / frames.height.coerceAtLeast(1)
+            Image(
+                img, null,
+                Modifier.align(Alignment.Center).fillMaxSize().wrapContentSize().aspectRatio(aspect.coerceIn(0.5f, 4f)),
+                contentScale = ContentScale.FillBounds,
+                filterQuality = FilterQuality.Medium
+            )
+        }
+
+        if (ui.buffering && ui.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = SunYellow)
+        ui.error?.let {
+            Text(it, Modifier.align(Alignment.Center).padding(32.dp).background(Night.copy(alpha = 0.9f), RoundedCornerShape(12.dp)).padding(16.dp), color = Color.White)
+        }
+
+        if (controlsVisible || !ui.playing) Controls(req, ui, player, onClose, ::togglePause, ::seekBy, ::seekTo, ::setVolume, ::openDiscMenu)
+
+        // Intro überspringen / Nächste Folge
+        if (req.itemId != null && !req.disc) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 130.dp)) {
+                com.example.sunflix.ui.PlayerExtras(
+                    itemId = req.itemId,
+                    position = { ui.timeMs },
+                    duration = { ui.lengthMs.coerceAtLeast(0) },
+                    onSeek = { player.controls().setTime(it) },
+                    onPlayNext = { next ->
+                        SessionStore(context).client()?.let { Playback.play(context, it, next) }
+                    }
+                )
+            }
+        }
+
+        // X-Ray beim Pausieren
+        var xrayClosed by remember { mutableStateOf(false) }
+        val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
+        if (!paused) xrayClosed = false
+        if (req.itemId != null && !req.disc && paused && !xrayClosed) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(top = 80.dp, bottom = 120.dp)) {
+                com.example.sunflix.ui.XRayPanel(req.itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
+                    player.controls().setTime(ms); xrayClosed = true; player.controls().play()
+                })
+            }
+        }
+    }
+}
+
+private val hiddenCursor by lazy {
+    androidx.compose.ui.input.pointer.PointerIcon(
+        java.awt.Toolkit.getDefaultToolkit().createCustomCursor(
+            java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "leer"
+        )
+    )
+}
+
+/** Seitenverhältnis inkl. nicht-quadratischer Pixel (DVD). */
+private fun displayAspect(mp: MediaPlayer): Float = runCatching {
+    val t = mp.media().info().videoTracks().firstOrNull() ?: return 0f
+    val sar = if (t.sampleAspectRatio() > 0 && t.sampleAspectRatioBase() > 0) t.sampleAspectRatio().toFloat() / t.sampleAspectRatioBase() else 1f
+    if (t.height() > 0) t.width() * sar / t.height() else 0f
+}.getOrDefault(0f)
+
+@Composable
+private fun BoxScope.Controls(
+    req: PlayRequest, ui: PlayerUi, player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer, onClose: () -> Unit,
+    togglePause: () -> Unit, seekBy: (Long) -> Unit, seekTo: (Long) -> Unit, setVolume: (Int) -> Unit, openDiscMenu: () -> Unit,
+) {
+    val scrim = Color.Black.copy(alpha = 0.6f)
+    Row(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().background(scrim).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onClose) { Text("✕", color = Color.White, fontSize = 22.sp) }
+        Text(req.title, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        TrackMenu(player, "🔊 Ton", audio = true)
+        TrackMenu(player, "💬 Untertitel", audio = false)
+        if (req.disc) Button(onClick = openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
+        TextButton(onClick = { WindowControl.toggleFullscreen() }) { Text("⛶", color = Color.White, fontSize = 20.sp) }
+    }
+
+    if (req.disc) DiscPad(player, Modifier.align(Alignment.CenterEnd).padding(end = 28.dp))
+
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(scrim).padding(horizontal = 24.dp, vertical = 10.dp)) {
+        if (ui.lengthMs > 0) {
+            var dragging by remember { mutableStateOf(false) }
+            var dragValue by remember { mutableFloatStateOf(0f) }
+            Slider(
+                value = (if (dragging) dragValue else ui.timeMs.toFloat() / ui.lengthMs).coerceIn(0f, 1f),
+                onValueChange = { dragging = true; dragValue = it },
+                onValueChangeFinished = { seekTo((dragValue * ui.lengthMs).toLong()); dragging = false }
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = { seekBy(-10_000) }) { Text("−10 s") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = togglePause) { Text(if (ui.playing) "❚❚ Pause" else "▶ Weiter") }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(onClick = { seekBy(30_000) }) { Text("+30 s") }
+            Spacer(Modifier.width(20.dp))
+            TextButton(onClick = { ui.muted = !ui.muted; player.audio().setMute(ui.muted) }) {
+                Text(if (ui.muted || ui.volume == 0) "🔇" else "🔊", fontSize = 18.sp)
+            }
+            Slider(
+                value = ui.volume / 150f, onValueChange = { setVolume((it * 150).toInt()) },
+                modifier = Modifier.width(140.dp)
+            )
+            Text("${ui.volume} %", color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}", color = Color.White)
+        }
+        Text(
+            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
+            color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun TrackMenu(player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer, label: String, audio: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var tracks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var selected by remember { mutableIntStateOf(-1) }
+    Box {
+        TextButton(onClick = {
+            tracks = runCatching {
+                (if (audio) player.audio().trackDescriptions() else player.subpictures().trackDescriptions()).map { it.id() to it.description() }
+            }.getOrDefault(emptyList())
+            selected = runCatching { if (audio) player.audio().track() else player.subpictures().track() }.getOrDefault(-1)
+            open = true
+        }) { Text(label, color = Color.White) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (tracks.isEmpty()) DropdownMenuItem(text = { Text("Keine weiteren Spuren") }, onClick = { open = false })
+            tracks.forEach { (id, name) ->
+                DropdownMenuItem(
+                    text = { Text((if (id == selected) "✓ " else "    ") + (if (id == -1) "Aus" else name)) },
+                    onClick = { if (audio) player.audio().setTrack(id) else player.subpictures().setTrack(id); open = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscPad(player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer, modifier: Modifier) {
+    val colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.6f), contentColor = Color.White)
+    @Composable
+    fun K(label: String, highlight: Boolean = false, action: () -> Unit) {
+        if (highlight) Button(onClick = action, modifier = Modifier.size(64.dp), shape = CircleShape) { Text(label, fontWeight = FontWeight.Bold) }
+        else FilledTonalButton(onClick = action, modifier = Modifier.size(64.dp), shape = CircleShape, colors = colors) { Text(label, fontSize = 20.sp) }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        K("▲") { player.menu().up() }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            K("◀") { player.menu().left() }
+            K("OK", highlight = true) { player.menu().activate() }
+            K("▶") { player.menu().right() }
+        }
+        K("▼") { player.menu().down() }
+    }
+}
+
+/** Falls die eingebaute Engine fehlt: installiertes VLC extern starten. */
+@Composable
+private fun ExternalFallback(req: PlayRequest, error: String?, onClose: () -> Unit) {
+    LaunchedEffect(req) {
+        val vlc = listOfNotNull(
+            System.getenv("ProgramFiles")?.let { "$it\\VideoLAN\\VLC\\vlc.exe" },
+            System.getenv("ProgramFiles(x86)")?.let { "$it\\VideoLAN\\VLC\\vlc.exe" },
+        ).firstOrNull { java.io.File(it).exists() }
+        if (vlc != null) {
+            runCatching {
+                ProcessBuilder(buildList {
+                    add(vlc); add(req.url); add("--fullscreen"); add("--meta-title=${req.title}")
+                    if (req.startMs > 0) add("--start-time=${req.startMs / 1000}")
+                    req.subtitleFile?.let { add("--sub-file=$it") }
+                }).start()
+            }
+            onClose()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Player nicht verfügbar") },
+        text = { Text("Die eingebaute VLC-Engine konnte nicht geladen werden${error?.let { ":\n$it" } ?: "."}\nInstalliere VLC (64 Bit) von videolan.org.") },
+        confirmButton = { TextButton(onClick = onClose) { Text("OK") } }
+    )
+}
+
+private fun fmt(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}

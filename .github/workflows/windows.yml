@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'app/src/main/java/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 
@@ -33,9 +34,26 @@ jobs:
         shell: bash
         run: echo "VER=1.$(( ${{ github.run_number }} - 1 ))" >> "$GITHUB_ENV"
 
+      # Eingebauter Player: libVLC mitliefern (kein separates VLC nötig)
+      - name: VLC-Engine holen
+        shell: pwsh
+        run: |
+          $ver = "3.0.21"
+          Invoke-WebRequest "https://download.videolan.org/pub/videolan/vlc/$ver/win64/vlc-$ver-win64.zip" -OutFile vlc.zip
+          Expand-Archive vlc.zip -DestinationPath vlcx
+          $src = Get-ChildItem vlcx -Directory | Select-Object -First 1
+          $dst = "windows/resources/windows/vlc"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$($src.FullName)/libvlc.dll", "$($src.FullName)/libvlccore.dll" $dst
+          Copy-Item "$($src.FullName)/plugins" $dst -Recurse
+          Get-ChildItem $dst | Select-Object Name
+
       - name: Bauen
         working-directory: windows
         shell: pwsh
+        env:
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
         run: ./gradlew.bat packageMsi createDistributable "-PappVersion=$env:VER" --no-daemon --stacktrace
 
       - name: Dateien einsammeln
@@ -55,5 +73,5 @@ jobs:
             Sunflix für Windows ${{ env.VER }}
             - **.msi** = Installer (Startmenü + Desktop-Verknüpfung)
             - **-portable.zip** = ohne Installation, entpacken und Sunflix.exe starten
-            Zum Abspielen wird VLC benötigt (videolan.org).
+            Mit eingebautem Player (VLC-Engine) – keine Zusatzinstallation nötig.
           files: out/*

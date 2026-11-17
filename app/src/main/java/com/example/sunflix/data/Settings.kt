@@ -102,6 +102,15 @@ class Settings(context: Context) {
         get() = prefs.getInt("birthYear", 0)
         set(v) = prefs.edit { putInt("birthYear", v) }
 
+    /** Windows: Pfad-Ersetzung Server → PC (z. B. /mnt/media → \\NAS\media) für Direktwiedergabe mit Disc-Menüs */
+    var pathFrom: String
+        get() = prefs.getString("pathFrom", "") ?: ""
+        set(v) = prefs.edit { putString("pathFrom", v.trim()) }
+
+    var pathTo: String
+        get() = prefs.getString("pathTo", "") ?: ""
+        set(v) = prefs.edit { putString("pathTo", v.trim()) }
+
     var autoTrailer: Boolean
         get() = prefs.getBoolean("autoTrailer", true)
         set(v) = prefs.edit { putBoolean("autoTrailer", v) }

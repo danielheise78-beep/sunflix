@@ -118,7 +118,8 @@ fun SettingsScreen(
                     settings.notifyNew = notify
                 }
                 Text(
-                    "Sunflix schaut alle 3 Stunden nach Neuem. Das Widget „Sunflix – Weiterschauen“ findest du " +
+                    if (com.example.sunflix.data.Platform.isDesktop) "Sunflix schaut alle 3 Stunden nach Neuem und meldet sich unten rechts in Windows."
+                    else "Sunflix schaut alle 3 Stunden nach Neuem. Das Widget „Sunflix – Weiterschauen“ findest du " +
                         "über langes Drücken auf den Startbildschirm → Widgets.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -143,7 +144,22 @@ fun SettingsScreen(
                 }
             }
 
-            Card("Player") {
+            if (com.example.sunflix.data.Platform.isDesktop) Card("📂 Direkt von der Freigabe abspielen") {
+                Text(
+                    "Liegen deine Filme auf einer Netzwerkfreigabe, spielt Sunflix die Dateien direkt ab – ohne Umweg " +
+                        "über den Server und mit echten DVD-/Blu-ray-Menüs (auch VIDEO_TS/BDMV-Ordner).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                var from by remember { mutableStateOf(settings.pathFrom) }
+                var to by remember { mutableStateOf(settings.pathTo) }
+                androidx.compose.material3.OutlinedTextField(from, { from = it; settings.pathFrom = it },
+                    label = { Text("Pfad auf dem Server, z. B. /mnt/media") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                androidx.compose.material3.OutlinedTextField(to, { to = it; settings.pathTo = it },
+                    label = { Text("Pfad unter Windows, z. B. \\\\NAS\\media oder Z:\\") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+
+            if (!com.example.sunflix.data.Platform.isDesktop) Card("Player") {
                 Choice("Automatisch (ExoPlayer, VLC für Discs)", player == "auto") {
                     player = "auto"; settings.player = "auto"
                 }

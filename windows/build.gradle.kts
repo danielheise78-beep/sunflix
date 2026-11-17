@@ -16,23 +16,69 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("org.json:json:20240303")
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    // Eingebauter Player: libVLC über vlcj
+    implementation("uk.co.caprica:vlcj:4.7.0")
 }
 
 kotlin { jvmToolchain(21) }
 
-// Versionsnummer als Konstante in den Code
-val genVersion by tasks.registering {
-    val out = layout.buildDirectory.dir("generated/version")
+// ---- Gemeinsamer Code mit der Android-App ----
+// Alles außer den Android-spezifischen Teilen wird übernommen; Windows liefert dafür eigene Versionen.
+val androidSrc = rootDir.resolve("../app/src/main/java/com/example/sunflix")
+val syncShared by tasks.registering(Sync::class) {
+    from(androidSrc) {
+        exclude(
+            "MainActivity.kt", "widget/**", "player/**",
+            "data/Downloads.kt", "data/Updater.kt", "data/BackgroundSync.kt", "data/Platform.kt",
+            "ui/Visuals.kt", "ui/Voice.kt", "ui/Splash.kt",
+        )
+        into("com/example/sunflix")
+    }
+    from(androidSrc.resolve("player/PlaybackReporter.kt")) { into("com/example/sunflix/player") }
+    into(layout.buildDirectory.dir("generated/shared"))
+}
+val syncRes by tasks.registering(Sync::class) {
+    from(rootDir.resolve("../app/src/main/res/raw/sunflix_intro.wav"))
+    into(layout.buildDirectory.dir("generated/sharedRes"))
+}
+
+// BuildConfig wie bei Android (Schlüssel kommen aus den GitHub-Secrets)
+val genBuildConfig by tasks.registering {
+    val out = layout.buildDirectory.dir("generated/buildconfig")
     val v = appVersion
+    val orKey = providers.environmentVariable("OPENROUTER_KEY").orElse("").get()
+    val upToken = providers.environmentVariable("UPDATE_TOKEN").orElse("").get()
     inputs.property("v", v)
+    inputs.property("k", orKey.hashCode())
+    inputs.property("u", upToken.hashCode())
     outputs.dir(out)
     doLast {
-        val f = out.get().file("sunflix/Version.kt").asFile
+        val f = out.get().file("com/example/sunflix/BuildConfig.kt").asFile
         f.parentFile.mkdirs()
-        f.writeText("package sunflix\n\nconst val APP_VERSION = \"$v\"\n")
+        f.writeText(
+            """
+            |package com.example.sunflix
+            |
+            |object BuildConfig {
+            |    const val DEBUG = false
+            |    const val APPLICATION_ID = "com.example.sunflix"
+            |    const val VERSION_NAME = "$v"
+            |    const val VERSION_CODE = ${v.substringAfter('.').toIntOrNull() ?: 0}
+            |    const val OPENROUTER_KEY = "$orKey"
+            |    const val UPDATE_TOKEN = "$upToken"
+            |    const val GITHUB_REPO = "danielheise78-beep/sunflix"
+            |}
+            |""".trimMargin()
+        )
+        val g = out.get().file("sunflix/Version.kt").asFile
+        g.parentFile.mkdirs()
+        g.writeText("package sunflix\n\nconst val APP_VERSION = \"$v\"\n")
     }
 }
-kotlin.sourceSets.getByName("main").kotlin.srcDir(genVersion)
+kotlin.sourceSets.getByName("main").kotlin.srcDir(syncShared)
+kotlin.sourceSets.getByName("main").kotlin.srcDir(genBuildConfig)
+sourceSets.getByName("main").resources.srcDir(syncRes)
 
 compose.desktop {
     application {
@@ -44,6 +90,8 @@ compose.desktop {
             description = "Sunflix – Emby/Jellyfin-Client für Windows"
             vendor = "Sunflix"
             includeAllModules = true
+            // libVLC (wird im GitHub-Workflow nach resources/windows/vlc geladen)
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             windows {
                 menu = true
                 menuGroup = "Sunflix"
