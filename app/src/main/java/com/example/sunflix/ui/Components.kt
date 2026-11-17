@@ -1,0 +1,312 @@
+package com.example.sunflix.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.example.sunflix.data.EmbyClient
+import com.example.sunflix.data.EmbyItem
+import com.example.sunflix.ui.theme.Night
+import com.example.sunflix.ui.theme.SunOrange
+import com.example.sunflix.ui.theme.SunYellow
+import kotlin.coroutines.cancellation.CancellationException
+
+// ---------- Laden von Daten ----------
+
+sealed interface Load<out T> {
+    data object Loading : Load<Nothing>
+    data class Ok<T>(val value: T) : Load<T>
+    data class Err(val message: String) : Load<Nothing>
+}
+
+/**
+ * Sichtbarer Fokus für Fernbedienung (Android TV): leicht vergrößert mit gelbem Rahmen.
+ * Muss VOR clickable() in der Modifier-Kette stehen.
+ */
+fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val color = SunYellow
+    Modifier
+        .onFocusChanged { focused = it.isFocused }
+        .graphicsLayer {
+            val scale = if (focused) 1.06f else 1f
+            scaleX = scale
+            scaleY = scale
+        }
+        .border(if (focused) 3.dp else 0.dp, if (focused) color else androidx.compose.ui.graphics.Color.Transparent, shape)
+}
+
+/** Zählt hoch, wenn der Bildschirm wieder sichtbar wird (z. B. nach dem Player) – zum Neuladen. */
+@Composable
+fun rememberResumeCounter(): Int {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var counter by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        var first = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                if (first) first = false else counter++
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return counter
+}
+
+val <T> Load<T>.valueOrNull: T?
+    get() = if (this is Load.Ok) value else null
+
+@Composable
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> =
+    produceState<Load<T>>(Load.Loading, *keys) {
+        value = try {
+            Load.Ok(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Load.Err(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+@Composable
+fun <T> LoadView(state: Load<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    when (state) {
+        is Load.Loading -> Box(modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+            CircularProgressIndicator(color = SunYellow)
+        }
+        is Load.Err -> Text(
+            "Fehler: ${state.message}",
+            modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.error
+        )
+        is Load.Ok -> content(state.value)
+    }
+}
+
+// ---------- Kopfzeile ----------
+
+@Composable
+fun TopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            TextButton(onClick = onBack) { Text("←", fontSize = 22.sp, color = Color0White) }
+        } else {
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onBack == null && title == "Sunflix") SunflixWordmark() else Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+private val Color0White = androidx.compose.ui.graphics.Color.White
+
+@Composable
+fun SunflixWordmark() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val skin = com.example.sunflix.ui.theme.LocalSkin.current
+        Text(skin.logoSymbol, fontSize = 24.sp, color = SunOrange)
+        Spacer(Modifier.width(6.dp))
+        Text(skin.logoFirst, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if (skin.themed) skin.primary else SunYellow)
+        Text(skin.logoSecond, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color0White)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 8.dp)
+    )
+}
+
+// ---------- Cover ----------
+
+@Composable
+fun PosterCard(
+    item: EmbyItem,
+    client: EmbyClient,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp? = null,
+    /** Kachelformat – von Reihe/Raster einheitlich vorgegeben, damit nichts springt. */
+    wide: Boolean = item.isWide,
+    /** Eigene zweite Textzeile (z. B. „heute vor 30 Jahren“) */
+    subtitle: String? = item.subtitle,
+) {
+    val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+    Column(sized.tvFocus().clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            // Name liegt immer darunter – sichtbar, solange kein Bild da ist oder es fehlt
+            Text(
+                item.name,
+                Modifier.align(Alignment.Center).padding(8.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CoverImage(item, client, wide)
+            item.discLabel?.let { DiscBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
+            // Gesehen-Häkchen und Weiterschauen-Balken (wie in Emby)
+            if (item.played) {
+                Text(
+                    "✓",
+                    Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(SunYellow)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    color = Night, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            val total = item.runTimeTicks?.div(10_000) ?: 0L
+            if (item.resumeMs > 0 && total > 0) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color0White.copy(alpha = 0.3f))) {
+                    Box(
+                        Modifier.fillMaxWidth((item.resumeMs.toFloat() / total).coerceIn(0.02f, 1f)).height(4.dp)
+                            .background(SunYellow)
+                    )
+                }
+            }
+        }
+        Text(
+            item.name,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        // Zweite Zeile immer reservieren – sonst sind Kacheln unterschiedlich hoch
+        Text(
+            subtitle ?: " ",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Lädt das Cover; schlägt es fehl, wird der nächste Kandidat (z. B. Serien-Cover) versucht. */
+@Composable
+fun CoverImage(item: EmbyItem, client: EmbyClient, wide: Boolean = item.isWide) {
+    val candidates = remember(item.id, wide) { item.imageCandidates(wide) }
+    var index by remember(item.id, wide) { mutableIntStateOf(0) }
+    val (type, imageId, tag) = candidates.getOrNull(index) ?: return
+    AsyncImage(
+        model = client.imageUrl(imageId, tag, type, maxHeight = if (wide) 360 else 480),
+        contentDescription = item.name,
+        contentScale = ContentScale.Crop,
+        onError = { index++ },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+@Composable
+fun DiscBadge(label: String, modifier: Modifier = Modifier) {
+    Text(
+        "💿 $label",
+        modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(SunYellow)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        color = Night,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+@Composable
+fun PosterRow(
+    items: List<EmbyItem>,
+    client: EmbyClient,
+    onOpen: (EmbyItem) -> Unit,
+    subtitleOf: (EmbyItem) -> String? = { it.subtitle },
+) {
+    if (items.isEmpty()) {
+        Text(
+            "Nichts vorhanden",
+            Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    // Eine Reihe hat immer EIN Format: sobald etwas Querformatiges dabei ist (z. B. Folgen
+    // in „Weiterschauen“), werden alle Kacheln quer – Filme bekommen dann ihr Hintergrundbild.
+    val wide = items.any { it.isWide }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(items, key = { it.id }) {
+            PosterCard(
+                it, client, onClick = { onOpen(it) }, width = if (wide) 200.dp else 120.dp, wide = wide,
+                subtitle = subtitleOf(it)
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+}

@@ -1,0 +1,95 @@
+package com.example.sunflix.data
+
+import android.content.Context
+import androidx.core.content.edit
+import com.example.sunflix.BuildConfig
+
+/** App-Einstellungen (lokal auf dem Gerät gespeichert). */
+class Settings(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("sunflix_settings", Context.MODE_PRIVATE)
+
+    /** auto = ExoPlayer, VLC nur für Discs · vlc = immer VLC-Engine */
+    var player: String
+        get() = prefs.getString("player", "auto") ?: "auto"
+        set(v) = prefs.edit { putString("player", v) }
+
+    /** 0 = Original (direkt abspielen), sonst Bitrate in bit/s für die Umwandlung */
+    var maxBitrate: Int
+        get() = prefs.getInt("maxBitrate", 0)
+        set(v) = prefs.edit { putInt("maxBitrate", v) }
+
+    var sort: SortOption
+        get() = runCatching { SortOption.valueOf(prefs.getString("sort", "Name") ?: "Name") }.getOrDefault(SortOption.Name)
+        set(v) = prefs.edit { putString("sort", v.name) }
+
+    var sortDescending: Boolean
+        get() = prefs.getBoolean("sortDesc", false)
+        set(v) = prefs.edit { putBoolean("sortDesc", v) }
+
+    var unwatchedOnly: Boolean
+        get() = prefs.getBoolean("unwatchedOnly", false)
+        set(v) = prefs.edit { putBoolean("unwatchedOnly", v) }
+
+    /** standard | christmas | auto (Weihnachten im Dezember) */
+    var skin: String
+        get() = prefs.getString("skin", "auto") ?: "auto"
+        set(v) = prefs.edit { putString("skin", v) }
+
+    var kidsActive: Boolean
+        get() = prefs.getBoolean("kidsActive", false)
+        set(v) = prefs.edit { putBoolean("kidsActive", v) }
+
+    var kidsMaxAge: Int
+        get() = prefs.getInt("kidsMaxAge", 6)
+        set(v) = prefs.edit { putInt("kidsMaxAge", v) }
+
+    var kidsShowUnrated: Boolean
+        get() = prefs.getBoolean("kidsShowUnrated", false)
+        set(v) = prefs.edit { putBoolean("kidsShowUnrated", v) }
+
+    var kidsPin: String
+        get() = prefs.getString("kidsPin", "") ?: ""
+        set(v) = prefs.edit { putString("kidsPin", v) }
+
+    var seerrUrl: String
+        get() = prefs.getString("seerrUrl", "") ?: ""
+        set(v) = prefs.edit { putString("seerrUrl", v.trim()) }
+
+    var seerrKey: String
+        get() = prefs.getString("seerrKey", "") ?: ""
+        set(v) = prefs.edit { putString("seerrKey", v.trim()) }
+
+    /** de | en | orig */
+    var audioLanguage: String
+        get() = prefs.getString("audioLang", "de") ?: "de"
+        set(v) = prefs.edit { putString("audioLang", v) }
+
+    /** off | forced | de | en */
+    var subtitleMode: String
+        get() = prefs.getString("subMode", "forced") ?: "forced"
+        set(v) = prefs.edit { putString("subMode", v) }
+
+    var notifyNew: Boolean
+        get() = prefs.getBoolean("notifyNew", true)
+        set(v) = prefs.edit { putBoolean("notifyNew", v) }
+
+    var openRouterKey: String
+        get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_KEY
+        set(v) = prefs.edit { putString("openRouterKey", v.trim()) }
+
+    var aiModel: String
+        get() = prefs.getString("aiModel", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(v) = prefs.edit { putString("aiModel", v.trim().ifBlank { DEFAULT_MODEL }) }
+
+    companion object {
+        const val DEFAULT_MODEL = "google/gemini-2.5-flash"
+
+        val QUALITIES = listOf(
+            0 to "Original",
+            20_000_000 to "20 Mbit/s",
+            10_000_000 to "10 Mbit/s",
+            4_000_000 to "4 Mbit/s",
+            1_500_000 to "1,5 Mbit/s (mobil)",
+        )
+    }
+}

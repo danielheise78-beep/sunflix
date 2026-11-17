@@ -37,8 +37,10 @@ jobs:
         if: env.HAS_PROJECT == 'true'
         id: version
         run: |
+          # version.properties: nextBuild = Nummer des ersten GitHub-Builds, runOffset = dessen Lauf-Nummer
           base=$(grep -E '^nextBuild=' version.properties | cut -d= -f2 | tr -d '[:space:]')
-          build=$(( ${base:-0} + ${{ github.run_number }} - 1 ))
+          offset=$(grep -E '^runOffset=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          build=$(( ${base:-0} + ${{ github.run_number }} - ${offset:-1} ))
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "name=Sunflix 1.$build" >> "$GITHUB_OUTPUT"
           echo "SUNFLIX_BUILD=$build" >> "$GITHUB_ENV"

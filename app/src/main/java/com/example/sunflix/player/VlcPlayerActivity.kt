@@ -1,0 +1,431 @@
+package com.example.sunflix.player
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.sunflix.ui.theme.Night
+import com.example.sunflix.ui.theme.SunYellow
+import com.example.sunflix.ui.theme.SunflixTheme
+import kotlinx.coroutines.delay
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
+
+/**
+ * Player auf Basis von libVLC.
+ * discMode = true: DVD-/Blu-ray-ISO mit Menü + Steuerkreuz zur Menübedienung.
+ */
+class VlcPlayerActivity : ComponentActivity() {
+
+    companion object {
+        private const val EXTRA_URL = "url"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_DISC = "disc"
+        private const val EXTRA_START = "start"
+        private const val EXTRA_ITEM = "item"
+
+        fun intent(
+            context: Context, url: String, title: String, discMode: Boolean,
+            startMs: Long = 0L, itemId: String? = null,
+        ) =
+            Intent(context, VlcPlayerActivity::class.java)
+                .putExtra(EXTRA_URL, url)
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_DISC, discMode)
+                .putExtra(EXTRA_START, startMs)
+                .putExtra(EXTRA_ITEM, itemId)
+    }
+
+    /** Zustand, den die Oberfläche anzeigt (wird von libVLC-Events aktualisiert). */
+    private class UiState {
+        var playing by mutableStateOf(false)
+        var buffering by mutableStateOf(true)
+        var timeMs by mutableLongStateOf(0L)
+        var lengthMs by mutableLongStateOf(0L)
+        var hasMenu by mutableStateOf(false)
+        var error by mutableStateOf<String?>(null)
+    }
+
+    private lateinit var libVlc: LibVLC
+    private lateinit var player: MediaPlayer
+    private lateinit var videoLayout: VLCVideoLayout
+    private val ui = UiState()
+    private var discMode = false
+    private var reporter: PlaybackReporter? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        com.example.sunflix.ui.theme.SkinState.setting = com.example.sunflix.data.Settings(this).skin
+        enterFullscreen()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val url = intent.requireString(EXTRA_URL)
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
+        discMode = intent.getBooleanExtra(EXTRA_DISC, false)
+
+        libVlc = LibVLC(
+            this,
+            arrayListOf(
+                "--network-caching=3000",   // ISO kommt übers Netz – großzügig puffern
+                "--audio-time-stretch",
+            )
+        )
+        player = MediaPlayer(libVlc)
+        player.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing -> {
+                    reporter?.start({ player.time }, { !player.isPlaying })
+                    reporter?.pauseChanged(player.time, false)
+                    ui.playing = true
+                    ui.buffering = false
+                    refreshTitles()
+                }
+                MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
+                    if (ui.playing) reporter?.pauseChanged(player.time, true)
+                    ui.playing = false
+                }
+                MediaPlayer.Event.Buffering -> ui.buffering = event.buffering < 100f
+                MediaPlayer.Event.TimeChanged -> ui.timeMs = event.timeChanged
+                MediaPlayer.Event.LengthChanged -> {
+                    ui.lengthMs = event.lengthChanged
+                    refreshTitles()
+                }
+                MediaPlayer.Event.Vout -> refreshTitles()
+                MediaPlayer.Event.EncounteredError -> {
+                    ui.buffering = false
+                    ui.error = if (discMode)
+                        "Die Disc konnte nicht geöffnet werden.\nPrüfe, ob dein Emby-Benutzer „Medien herunterladen“ darf " +
+                            "und ob die ISO nicht kopiergeschützt ist."
+                    else "Wiedergabe fehlgeschlagen."
+                }
+                MediaPlayer.Event.EndReached -> finish()
+            }
+        }
+
+        videoLayout = VLCVideoLayout(this)
+        intent.getStringExtra(EXTRA_ITEM)?.let { reporter = PlaybackReporter(this, it, url) }
+
+        Media(libVlc, Uri.parse(url)).also { media ->
+            media.setHWDecoderEnabled(true, false)
+            val startMs = intent.getLongExtra(EXTRA_START, 0L)
+            if (startMs > 0) media.addOption(":start-time=${startMs / 1000}")
+            val prefs = com.example.sunflix.data.Settings(this)
+            when (prefs.audioLanguage) {
+                "de" -> media.addOption(":audio-language=deu,ger,de")
+                "en" -> media.addOption(":audio-language=eng,en")
+            }
+            when (prefs.subtitleMode) {
+                "de" -> media.addOption(":sub-language=deu,ger,de")
+                "en" -> media.addOption(":sub-language=eng,en")
+            }
+            player.media = media
+            media.release()
+            // KI-übersetzte deutsche Untertitel
+            intent.getStringExtra(Playback.EXTRA_SUBTITLE)?.let { path ->
+                player.addSlave(
+                    org.videolan.libvlc.interfaces.IMedia.Slave.Type.Subtitle,
+                    Uri.fromFile(java.io.File(path)),
+                    true
+                )
+            }
+        }
+
+        setContent {
+            SunflixTheme {
+                PlayerScreen(title)
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        player.attachViews(videoLayout, null, false, false)
+        player.play()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player.pause()
+        player.detachViews()
+    }
+
+    override fun onDestroy() {
+        reporter?.stop(ui.timeMs)
+        player.setEventListener(null)
+        player.stop()
+        player.release()
+        libVlc.release()
+        super.onDestroy()
+    }
+
+    // ---------- Steuerung ----------
+
+    private fun refreshTitles() {
+        ui.hasMenu = player.titles?.any { it.isMenu } == true
+    }
+
+    private fun navigate(direction: Int) = player.navigate(direction)
+
+    /** Springt ins Hauptmenü der Disc. */
+    private fun openDiscMenu() {
+        val index = player.titles?.indexOfFirst { it.isMenu } ?: -1
+        if (index >= 0) {
+            player.setTitle(index)
+        } else {
+            android.widget.Toast.makeText(this, "Diese Disc hat kein Menü", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun togglePause() {
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val length = player.length
+        if (length <= 0) return
+        player.setTime((player.time + deltaMs).coerceIn(0L, length))
+    }
+
+    /** Fernbedienung / Tastatur: Pfeiltasten steuern das Disc-Menü bzw. spulen. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val handled = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> if (discMode) { navigate(MediaPlayer.Navigate.Up); true } else false
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (discMode) { navigate(MediaPlayer.Navigate.Down); true } else false
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (discMode) navigate(MediaPlayer.Navigate.Left) else seekBy(-10_000); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (discMode) navigate(MediaPlayer.Navigate.Right) else seekBy(30_000); true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (discMode) navigate(MediaPlayer.Navigate.Activate) else togglePause(); true
+                }
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_GUIDE -> { if (discMode) openDiscMenu(); discMode }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { togglePause(); true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(30_000); true }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); true }
+                else -> false
+            }
+            if (handled) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    // ---------- Oberfläche ----------
+
+    @Composable
+    private fun PlayerScreen(title: String) {
+        var controlsVisible by remember { mutableStateOf(true) }
+
+        // Ausblenden nach 5 s – aber nicht, solange ein Disc-Menü läuft (kurze Titel)
+        val inMenuLikely = discMode && ui.lengthMs < 10 * 60 * 1000L
+        LaunchedEffect(controlsVisible, ui.playing, inMenuLikely) {
+            if (controlsVisible && ui.playing && !inMenuLikely) {
+                delay(5000)
+                controlsVisible = false
+            }
+        }
+
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(factory = { videoLayout }, modifier = Modifier.fillMaxSize())
+
+            // Durchsichtige Ebene über dem Video: Tippen blendet die Steuerung ein/aus
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+                }
+            )
+
+            if (ui.buffering && ui.error == null) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center), color = SunYellow)
+            }
+            ui.error?.let {
+                Text(
+                    it,
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp)
+                        .background(Night.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    color = Color.White
+                )
+            }
+
+            if (controlsVisible) {
+                Controls(title, onClose = ::finish)
+            }
+
+            // X-Ray beim Pausieren (nicht im Disc-Menü – dort gibt es keine Text-Untertitel)
+            val itemId = intent.getStringExtra(EXTRA_ITEM)
+            var xrayClosed by remember { mutableStateOf(false) }
+            val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
+            if (!paused) xrayClosed = false
+            if (itemId != null && !discMode && paused && !xrayClosed) {
+                Box(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, bottom = 96.dp)) {
+                    com.example.sunflix.ui.XRayPanel(itemId, ui.timeMs, onClose = { xrayClosed = true })
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Controls(title: String, onClose: () -> Unit) {
+        val scrim = Color.Black.copy(alpha = 0.55f)
+        Box(Modifier.fillMaxSize()) {
+            // Kopfzeile
+            Row(
+                Modifier.fillMaxWidth().background(scrim).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onClose) { Text("✕", color = Color.White, fontSize = 20.sp) }
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                TrackMenu("🔊 Ton", audio = true)
+                TrackMenu("💬 Untertitel", audio = false)
+                if (discMode) {
+                    Button(onClick = ::openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
+                }
+            }
+
+            // Steuerkreuz fürs Disc-Menü (rechts)
+            if (discMode) {
+                DPad(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp))
+            }
+
+            // Fortschritt und Wiedergabe (unten)
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(scrim)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                if (ui.lengthMs > 0) {
+                    var dragging by remember { mutableStateOf(false) }
+                    var dragValue by remember { mutableFloatStateOf(0f) }
+                    val progress = if (dragging) dragValue else ui.timeMs.toFloat() / ui.lengthMs
+                    Slider(
+                        value = progress.coerceIn(0f, 1f),
+                        onValueChange = { dragging = true; dragValue = it },
+                        onValueChangeFinished = {
+                            player.setTime((dragValue * ui.lengthMs).toLong())
+                            dragging = false
+                        }
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { seekBy(-10_000) }) { Text("−10 s") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = ::togglePause) { Text(if (ui.playing) "❚❚ Pause" else "▶ Weiter") }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(onClick = { seekBy(30_000) }) { Text("+30 s") }
+                    Spacer(Modifier.weight(1f))
+                    Text("${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}", color = Color.White)
+                }
+            }
+        }
+    }
+
+    /** Auswahl von Ton- bzw. Untertitelspur der VLC-Engine. */
+    @Composable
+    private fun TrackMenu(label: String, audio: Boolean) {
+        var open by remember { mutableStateOf(false) }
+        var tracks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+        var selected by remember { mutableStateOf(-1) }
+        Box {
+            TextButton(onClick = {
+                val list = if (audio) player.audioTracks else player.spuTracks
+                tracks = list?.map { it.id to it.name }.orEmpty()
+                selected = if (audio) player.audioTrack else player.spuTrack
+                open = true
+            }) { Text(label, color = Color.White) }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (tracks.isEmpty()) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Keine weiteren Spuren") }, onClick = { open = false })
+                }
+                tracks.forEach { (id, name) ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text((if (id == selected) "✓ " else "    ") + (if (id == -1) "Aus" else name)) },
+                        onClick = {
+                            if (audio) player.setAudioTrack(id) else player.setSpuTrack(id)
+                            open = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DPad(modifier: Modifier) {
+        val btn = Modifier.size(64.dp)
+        val colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.6f), contentColor = Color.White)
+        @Composable
+        fun Key(label: String, dir: Int, highlight: Boolean = false) {
+            if (highlight) {
+                Button(onClick = { navigate(dir) }, modifier = btn, shape = CircleShape) {
+                    Text(label, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                FilledTonalButton(onClick = { navigate(dir) }, modifier = btn, shape = CircleShape, colors = colors) {
+                    Text(label, fontSize = 20.sp)
+                }
+            }
+        }
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Key("▲", MediaPlayer.Navigate.Up)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Key("◀", MediaPlayer.Navigate.Left)
+                Key("OK", MediaPlayer.Navigate.Activate, highlight = true)
+                Key("▶", MediaPlayer.Navigate.Right)
+            }
+            Key("▼", MediaPlayer.Navigate.Down)
+        }
+    }
+
+    private fun fmt(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+}

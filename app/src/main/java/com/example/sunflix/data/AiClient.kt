@@ -1,0 +1,384 @@
+package com.example.sunflix.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Eine Quizfrage mit vier Antworten. */
+data class QuizQuestion(val question: String, val answers: List<String>, val correct: Int, val explanation: String)
+
+/** Ein Fundort der Szenen-Suche. */
+data class SceneHit(val positionMs: Long, val description: String, val confident: Boolean)
+
+/** Ergebnis der KI: kurze Antwort + empfohlene Titel aus der eigenen Mediathek. */
+data class AiResult(val answer: String, val items: List<EmbyItem>)
+
+/**
+ * KI-Empfehlungen über OpenRouter.
+ * Die KI bekommt die eigene Mediathek als kompakte Liste und darf nur daraus wählen.
+ */
+class AiClient(private val apiKey: String, private val model: String) {
+
+    companion object {
+        private const val ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+
+        private val SYSTEM_PROMPT = """
+            Du bist der Filmberater der Mediathek-App „Sunflix“.
+            Du bekommst die vollständige Liste der Filme und Serien, die der Nutzer besitzt.
+            Format pro Zeile: Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung
+            Empfiehl passend zur Anfrage bis zu 12 Titel – AUSSCHLIESSLICH aus dieser Liste.
+            Nutze dein Wissen über die Titel (Handlung, Stimmung, Regie, Darsteller, Bekanntheit).
+            Halte dich an Vorgaben wie Laufzeit, Jahrzehnt, Genre oder „Film“/„Serie“.
+            Antworte NUR mit JSON, ohne weiteren Text:
+            {"antwort": "1–2 freundliche Sätze auf Deutsch, warum diese Auswahl passt", "nr": [Nummern, beste zuerst]}
+            Wenn nichts passt: {"antwort": "kurze Erklärung", "nr": []}
+        """.trimIndent()
+    }
+
+    suspend fun recommend(query: String, catalog: List<EmbyItem>): AiResult = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (catalog.isEmpty()) throw EmbyException("Deine Mediathek ist leer")
+
+        val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.4)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                    .put(JSONObject().put("role", "user").put("content", "MEDIATHEK:\n$listing\n\nANFRAGE: $query"))
+            )
+
+        val content = post(body)
+        val json = extractJson(content)
+        val numbers = json.optJSONArray("nr") ?: JSONArray()
+        val items = (0 until numbers.length())
+            .mapNotNull { numbers.optInt(it, -1).takeIf { n -> n in catalog.indices } }
+            .distinct()
+            .map { catalog[it] }
+        AiResult(json.optString("antwort", "").ifBlank { "Hier sind meine Vorschläge:" }, items)
+    }
+
+    private fun describe(index: Int, item: EmbyItem): String = buildString {
+        append(index).append('|').append(item.name)
+        item.year?.let { append(" (").append(it).append(')') }
+        append('|').append(if (item.type == "Series") "Serie" else "Film")
+        append('|').append(item.genres.take(3).joinToString(","))
+        append('|').append(item.runtimeMinutes?.let { "$it Min" } ?: "")
+        append('|').append(item.communityRating?.let { "%.1f".format(java.util.Locale.US, it) } ?: "")
+    }
+
+    /** Szenen-Suche: findet in den Untertiteln die beschriebene Stelle. */
+    suspend fun findScene(title: String, transcript: String, description: String): List<SceneHit> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            val system = """
+                Du hilfst, eine bestimmte Szene in einem Film oder einer Folge zu finden.
+                Du bekommst die Untertitel mit Zeitstempeln [H:MM:SS].
+                Finde die Stelle(n), die der Nutzer beschreibt. Nutze dazu die Dialoge und dein Wissen über
+                den Titel. Bei Szenen ohne Dialog (Action, Musik, Stille) schätze die Zeit anhand der
+                Dialoge davor und danach.
+                Gib höchstens 3 Treffer an, den besten zuerst. Die Zeit soll kurz VOR dem Beginn der Szene liegen.
+                Antworte NUR mit JSON:
+                {"treffer": [{"zeit": "H:MM:SS", "beschreibung": "kurz, was dort passiert (Deutsch)", "sicher": true}],
+                 "hinweis": "optional, z. B. wenn du unsicher bist"}
+                Wenn die Szene nicht vorkommt: {"treffer": [], "hinweis": "kurze Erklärung"}
+            """.trimIndent()
+            val body = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.2)
+                .put(
+                    "messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(
+                            JSONObject().put("role", "user")
+                                .put("content", "TITEL: $title\n\nUNTERTITEL:\n$transcript\n\nGESUCHTE SZENE: $description")
+                        )
+                )
+            val json = extractJson(post(body))
+            val arr = json.optJSONArray("treffer") ?: JSONArray()
+            val hits = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val ms = parseTime(o.optString("zeit")) ?: return@mapNotNull null
+                SceneHit(ms, o.optString("beschreibung", ""), o.optBoolean("sicher", true))
+            }
+            if (hits.isEmpty()) throw EmbyException(json.optString("hinweis").ifBlank { "Szene nicht gefunden" })
+            hits
+        }
+
+    /**
+     * X-Ray: Welche Figuren sind zum Zeitpunkt vermutlich im Bild?
+     * Grundlage sind NUR Dialoge + Besetzungsliste – keine Bildanalyse/Gesichtserkennung.
+     */
+    suspend fun charactersInScene(title: String, cast: String, dialogue: String, atTime: String): List<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) return@withContext emptyList()
+            val system = """
+                Du hilfst bei einer X-Ray-Funktion für Filme. Der Zuschauer hat bei $atTime pausiert.
+                Du bekommst die Besetzung (Rolle — Schauspieler) und die Untertitel rund um diese Stelle.
+                Bestimme, welche Figuren zu diesem Zeitpunkt sehr wahrscheinlich in der Szene sind:
+                wer spricht, wer angesprochen oder erwähnt wird und anwesend ist, plus dein Wissen über die Handlung.
+                Nenne nur Figuren aus der Besetzungsliste, höchstens 6, die wichtigste zuerst.
+                Antworte NUR mit JSON: {"figuren": [{"rolle": "Rollenname wie in der Liste", "grund": "sehr kurz, Deutsch"}]}
+            """.trimIndent()
+            val body = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.2)
+                .put(
+                    "messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n\nBESETZUNG:\n$cast\n\nUNTERTITEL:\n$dialogue"))
+                )
+            val json = extractJson(post(body))
+            val arr = json.optJSONArray("figuren") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val role = o.optString("rolle").ifBlank { return@mapNotNull null }
+                role to o.optString("grund", "")
+            }
+        }
+
+    /** TV-Sender planen: Name, Emoji, Beschreibung und Titel aus der Sammlung. */
+    suspend fun planChannels(catalog: List<EmbyItem>): List<Pair<Triple<String, String, String>, List<EmbyItem>>> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel")
+            val system = """
+                Du bist Programmchef eines privaten Fernsehsenders. Du bekommst die Filme und Serien des Nutzers
+                (Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung).
+                Entwirf 6 bis 8 abwechslungsreiche, kreative Themensender, z. B. „Horror-Nacht“, „80er-Kanal“,
+                „Lach-TV“, „Weltraum-Sender“. Jeder Sender bekommt 10 bis 40 passende Titel AUS DER LISTE.
+                Ein Titel darf in mehreren Sendern vorkommen. Nutze Serien gerne für Serien-Sender.
+                Antworte NUR mit JSON:
+                {"sender": [{"name": "kurzer Sendername", "emoji": "ein Emoji", "beschreibung": "ein kurzer Satz", "nr": [Nummern]}]}
+            """.trimIndent()
+            val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+            val body = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.7)
+                .put(
+                    "messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(JSONObject().put("role", "user").put("content", "MEDIATHEK:\n$listing"))
+                )
+            val json = extractJson(post(body))
+            val arr = json.optJSONArray("sender") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val nrs = o.optJSONArray("nr") ?: return@mapNotNull null
+                val items = (0 until nrs.length()).mapNotNull { k -> catalog.getOrNull(nrs.optInt(k, -1)) }.distinctBy { it.id }
+                if (items.isEmpty()) null
+                else Triple(o.optString("name", "Sender ${i + 1}"), o.optString("emoji", "📺"), o.optString("beschreibung", "")) to items
+            }.also { if (it.isEmpty()) throw EmbyException("Die KI hat keine Sender geliefert") }
+        }
+
+    /** Übersetzt Untertitelzeilen ins Deutsche – gleiche Anzahl und Reihenfolge. */
+    suspend fun translateLines(title: String, lines: List<String>): List<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        val system = """
+            Du übersetzt Filmuntertitel ins Deutsche. Natürlich, umgangssprachlich wie in einer guten Synchronfassung,
+            kurz genug zum Mitlesen. Namen bleiben, Anrede passend (du/Sie) zum Kontext.
+            Du bekommst ein JSON-Array mit Zeilen. Antworte NUR mit einem JSON-Array derselben Länge
+            mit den übersetzten Zeilen in derselben Reihenfolge – nichts zusammenfassen, nichts weglassen.
+        """.trimIndent()
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.2)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "Film: $title\n" + JSONArray(lines).toString()))
+            )
+        val content = post(body)
+        val start = content.indexOf('[')
+        val end = content.lastIndexOf(']')
+        if (start < 0 || end <= start) throw EmbyException("Übersetzung unlesbar")
+        val arr = JSONArray(content.substring(start, end + 1))
+        // Bei abweichender Länge: Original behalten, wo nichts zurückkam
+        List(lines.size) { i -> arr.optString(i, "").ifBlank { lines[i] } }
+    }
+
+    /** Eine Filmreihe mit vorhandenen und fehlenden Teilen. */
+    data class Franchise(val name: String, val owned: List<EmbyItem>, val missing: List<Pair<String, Int?>>)
+
+    /** Lückenfinder: Welche Teile von Filmreihen fehlen in der Sammlung? */
+    suspend fun findGaps(movies: List<EmbyItem>): List<Franchise> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        val system = """
+            Du bist Filmexperte. Du bekommst die Filme einer privaten Sammlung (Nr|Titel (Jahr)|…).
+            Finde Filmreihen (Fortsetzungen, Trilogien, Franchises wie Harry Potter, James Bond, Marvel-Reihen,
+            Pixar-Fortsetzungen usw.), von denen mindestens ein Teil vorhanden ist, aber Teile FEHLEN.
+            Zähle nur bereits erschienene Kinofilme der Hauptreihe (keine Kurzfilme, keine Serien, keine Ankündigungen).
+            Vollständige Reihen weglassen. Höchstens 30 Reihen, die mit den meisten vorhandenen Teilen zuerst.
+            Gib bei fehlenden Filmen den deutschen Titel (falls üblich) und das Erscheinungsjahr an.
+            Antworte NUR mit JSON:
+            {"reihen": [{"name": "Reihe", "vorhanden": [Nummern], "fehlend": [{"titel": "…", "jahr": 2004}]}]}
+        """.trimIndent()
+        val listing = movies.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.1)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "SAMMLUNG:\n$listing"))
+            )
+        val json = extractJson(post(body))
+        val arr = json.optJSONArray("reihen") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val owned = o.optJSONArray("vorhanden")?.let { a -> (0 until a.length()).mapNotNull { movies.getOrNull(a.optInt(it, -1)) } }
+                ?: emptyList()
+            val missing = o.optJSONArray("fehlend")?.let { a ->
+                (0 until a.length()).mapNotNull { k ->
+                    val m = a.optJSONObject(k) ?: return@mapNotNull null
+                    val t = m.optString("titel").ifBlank { return@mapNotNull null }
+                    t to m.optInt("jahr", 0).takeIf { it > 1800 }
+                }
+            } ?: emptyList()
+            // Sicherheitsnetz: was es schon gibt, ist keine Lücke
+            val reallyMissing = missing.filter { (t, _) -> movies.none { it.name.equals(t, ignoreCase = true) } }
+            if (owned.isEmpty() || reallyMissing.isEmpty()) null
+            else Franchise(o.optString("name", "Reihe"), owned.distinctBy { it.id }, reallyMissing)
+        }
+    }
+
+    /** Film-Quiz: 5 Fragen zur Handlung, erzeugt aus den Untertiteln. */
+    suspend fun quiz(title: String, transcript: String, difficulty: String): List<QuizQuestion> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        val system = """
+            Du erstellst ein unterhaltsames Quiz zu einem Film bzw. einer Folge, die der Nutzer gerade gesehen hat.
+            Grundlage sind die Untertitel (Zeitstempel ignorieren) und dein Wissen über den Titel.
+            Schwierigkeit: $difficulty.
+            Erstelle genau 5 Fragen auf Deutsch: Handlung, Figuren, Zitate, Details. Jede Frage hat genau 4 Antworten,
+            genau eine ist richtig, die falschen sind plausibel. Mische die Position der richtigen Antwort.
+            Antworte NUR mit JSON:
+            {"fragen": [{"frage": "…", "antworten": ["…","…","…","…"], "richtig": 0, "erklaerung": "kurz, warum"}]}
+        """.trimIndent()
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.8)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n\nUNTERTITEL:\n$transcript"))
+            )
+        val json = extractJson(post(body))
+        val arr = json.optJSONArray("fragen") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val answers = o.optJSONArray("antworten")?.let { a -> List(a.length()) { a.optString(it) } } ?: return@mapNotNull null
+            val correct = o.optInt("richtig", -1)
+            if (answers.size < 2 || correct !in answers.indices) return@mapNotNull null
+            QuizQuestion(o.optString("frage"), answers, correct, o.optString("erklaerung"))
+        }.also { if (it.isEmpty()) throw EmbyException("Die KI hat kein Quiz geliefert – bitte nochmal versuchen") }
+    }
+
+    /** Kandidat für die mediathekweite Szenen-Suche (bei Serien mit vermuteter Staffel/Folge). */
+    data class SceneCandidate(val catalogIndex: Int, val season: Int?, val episode: Int?)
+
+    /** Schritt 1 der globalen Szenen-Suche: In welchen Titeln kommt die Szene vermutlich vor? */
+    suspend fun guessSceneTitles(description: String, catalog: List<EmbyItem>): List<SceneCandidate> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            val system = """
+                Du kennst sehr viele Filme und Serien. Der Nutzer beschreibt eine Szene oder ein Zitat.
+                Du bekommst die Liste seiner Filme und Serien (Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung).
+                Nenne höchstens 3 Titel AUS DIESER LISTE, in denen die Szene am wahrscheinlichsten vorkommt,
+                den wahrscheinlichsten zuerst. Bei Serien nenne, wenn möglich, Staffel und Folge.
+                Antworte NUR mit JSON:
+                {"kandidaten": [{"nr": 12, "staffel": null, "folge": null}], "hinweis": ""}
+                Wenn du keinen passenden Titel kennst: {"kandidaten": [], "hinweis": "kurze Erklärung"}
+            """.trimIndent()
+            val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+            val body = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.2)
+                .put(
+                    "messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(JSONObject().put("role", "user").put("content", "MEDIATHEK:\n$listing\n\nSZENE: $description"))
+                )
+            val json = extractJson(post(body))
+            val arr = json.optJSONArray("kandidaten") ?: JSONArray()
+            val result = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val nr = o.optInt("nr", -1).takeIf { it in catalog.indices } ?: return@mapNotNull null
+                SceneCandidate(
+                    nr,
+                    if (o.isNull("staffel")) null else o.optInt("staffel", -1).takeIf { it >= 0 },
+                    if (o.isNull("folge")) null else o.optInt("folge", -1).takeIf { it >= 0 },
+                )
+            }.distinctBy { it.catalogIndex }.take(3)
+            if (result.isEmpty()) throw EmbyException(json.optString("hinweis").ifBlank { "Keinen passenden Titel gefunden" })
+            result
+        }
+
+    private fun parseTime(text: String): Long? {
+        val parts = text.trim().split(":").mapNotNull { it.trim().substringBefore(",").substringBefore(".").toIntOrNull() }
+        if (parts.isEmpty() || parts.size > 3) return null
+        val seconds = parts.fold(0L) { acc, v -> acc * 60 + v }
+        return seconds * 1000
+    }
+
+    private fun post(body: JSONObject): String {
+        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 90_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Authorization", "Bearer $apiKey")
+            conn.setRequestProperty("HTTP-Referer", "https://sunflix.local")
+            conn.setRequestProperty("X-Title", "Sunflix")
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                val serverMsg = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
+                throw EmbyException(
+                    when (code) {
+                        401 -> "OpenRouter-Schlüssel ungültig"
+                        402 -> "OpenRouter-Guthaben aufgebraucht"
+                        429 -> "Zu viele Anfragen – kurz warten"
+                        else -> "KI-Fehler ($code)${serverMsg?.let { ": $it" } ?: ""}"
+                    }
+                )
+            }
+            return JSONObject(text).getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").getString("content")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Holt das JSON aus der Antwort, auch wenn das Modell ```-Blöcke drumherum schreibt. */
+    private fun extractJson(content: String): JSONObject {
+        val start = content.indexOf('{')
+        val end = content.lastIndexOf('}')
+        if (start < 0 || end <= start) throw EmbyException("Die KI hat keine verwertbare Antwort geliefert")
+        return JSONObject(content.substring(start, end + 1))
+    }
+}
+
+/** Mediathek wird für 10 Minuten zwischengespeichert, damit Folgefragen schnell sind. */
+object CatalogCache {
+    private var key: String? = null
+    private var items: List<EmbyItem> = emptyList()
+    private var loadedAt = 0L
+
+    suspend fun get(client: EmbyClient): List<EmbyItem> {
+        val k = client.baseUrl + client.userId + KidsMode.active + KidsMode.maxAge + KidsMode.showUnrated
+        if (k != key || System.currentTimeMillis() - loadedAt > 10 * 60_000 || items.isEmpty()) {
+            items = client.catalog()
+            key = k
+            loadedAt = System.currentTimeMillis()
+        }
+        return items
+    }
+}

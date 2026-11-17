@@ -1,0 +1,385 @@
+package com.example.sunflix.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.sunflix.data.EmbyClient
+import com.example.sunflix.data.SessionStore
+import com.example.sunflix.data.Settings
+import com.example.sunflix.ui.theme.NightSurface
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(
+    client: EmbyClient,
+    store: SessionStore,
+    onLogout: () -> Unit,
+    onServerStatus: () -> Unit = {},
+    onGapFinder: () -> Unit = {},
+    onDoctor: () -> Unit = {},
+    onLayout: () -> Unit = {},
+    onSwitchProfile: () -> Unit = {},
+    onAchievements: () -> Unit = {},
+    onUsers: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val settings = remember { Settings(context) }
+    var player by remember { mutableStateOf(settings.player) }
+    var bitrate by remember { mutableIntStateOf(settings.maxBitrate) }
+    var aiKey by remember { mutableStateOf(settings.openRouterKey) }
+    var aiModel by remember { mutableStateOf(settings.aiModel) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title = "Einstellungen", onBack = null)
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).widthIn(max = 700.dp)
+        ) {
+            KidsCard(settings)
+            if (com.example.sunflix.data.KidsMode.active) return@Column
+
+            Card("🧰 Werkzeuge") {
+                OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
+                OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
+                OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
+                OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
+                OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
+            }
+
+            Card("Konto") {
+                Text("Server: ${client.baseUrl}")
+                Text("Benutzer: ${store.userName}")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSwitchProfile) { Text("👥 Profil wechseln") }
+                    OutlinedButton(onClick = onLogout) { Text("Abmelden") }
+                }
+                var picker by remember { mutableStateOf(store.pickerOnStart) }
+                Choice("„Wer schaut?“ beim Start zeigen", picker) { picker = !picker; store.pickerOnStart = picker }
+            }
+
+            Card("🧩 Layout & Skalierung") {
+                Text("Reihen der Startseite und Reiter unten anordnen oder ausblenden, Größe der Oberfläche anpassen.")
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onLayout) { Text("Layout anpassen") }
+            }
+
+            Card("🔔 Benachrichtigungen & Widget") {
+                var notify by remember { mutableStateOf(settings.notifyNew) }
+                Choice("Bei neuen Filmen und Folgen benachrichtigen", notify) {
+                    notify = !notify
+                    settings.notifyNew = notify
+                }
+                Text(
+                    "Sunflix schaut alle 3 Stunden nach Neuem. Das Widget „Sunflix – Weiterschauen“ findest du " +
+                        "über langes Drücken auf den Startbildschirm → Widgets.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = { com.example.sunflix.data.BackgroundSync.runOnce(context) }) {
+                    Text("Jetzt prüfen & Widget aktualisieren")
+                }
+            }
+
+            Card("Design") {
+                var skin by remember { mutableStateOf(settings.skin) }
+                fun choose(v: String) {
+                    skin = v
+                    settings.skin = v
+                    com.example.sunflix.ui.theme.SkinState.setting = v
+                    if (v == "party") com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.SKIN_PARTY)
+                }
+                Choice("Automatisch (Weihnachten im Dezember)", skin == "auto") { choose("auto") }
+                com.example.sunflix.ui.theme.Skins.all.forEach { s ->
+                    Choice(s.label, skin == s.id) { choose(s.id) }
+                }
+            }
+
+            Card("Player") {
+                Choice("Automatisch (ExoPlayer, VLC für Discs)", player == "auto") {
+                    player = "auto"; settings.player = "auto"
+                }
+                Choice("Immer VLC-Engine", player == "vlc") {
+                    player = "vlc"; settings.player = "vlc"
+                }
+            }
+
+            Card("Sprache") {
+                var audio by remember { mutableStateOf(settings.audioLanguage) }
+                var subs by remember { mutableStateOf(settings.subtitleMode) }
+                Text("Tonspur", fontWeight = FontWeight.SemiBold)
+                listOf("de" to "Deutsch", "en" to "Englisch", "orig" to "Original / Standard der Datei").forEach { (v, l) ->
+                    Choice(l, audio == v) { audio = v; settings.audioLanguage = v }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Untertitel", fontWeight = FontWeight.SemiBold)
+                listOf(
+                    "forced" to "Nur erzwungene (z. B. fremdsprachige Stellen)",
+                    "de" to "Deutsch",
+                    "en" to "Englisch",
+                    "off" to "Aus",
+                ).forEach { (v, l) ->
+                    Choice(l, subs == v) { subs = v; settings.subtitleMode = v }
+                }
+                Text(
+                    "Im Player lässt sich beides jederzeit umschalten: CC-Knopf bzw. Zahnrad (normaler Player) " +
+                        "oder 🔊 / 💬 (VLC-Engine).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Card("Streaming-Qualität") {
+                Settings.QUALITIES.forEach { (value, label) ->
+                    Choice(label, bitrate == value) {
+                        bitrate = value; settings.maxBitrate = value
+                    }
+                }
+                Text(
+                    "„Original“ spielt die Datei ohne Umwandlung ab. Geringere Qualität lässt den Server umwandeln – gut unterwegs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Card("Seerr (Anfragen)") {
+                var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
+                var seerrKey by remember { mutableStateOf(settings.seerrKey) }
+                OutlinedTextField(
+                    value = seerrUrl,
+                    onValueChange = { seerrUrl = it; settings.seerrUrl = it },
+                    label = { Text("Seerr-Adresse") },
+                    placeholder = { Text("http://192.168.1.10:5055") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = seerrKey,
+                    onValueChange = { seerrKey = it; settings.seerrKey = it },
+                    label = { Text("API-Schlüssel") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Zu finden in Seerr unter Einstellungen → Allgemein. Wird vom Lückenfinder zum Anfragen genutzt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Card("KI (OpenRouter)") {
+                OutlinedTextField(
+                    value = aiKey,
+                    onValueChange = { aiKey = it; settings.openRouterKey = it },
+                    label = { Text("API-Schlüssel") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = aiModel,
+                    onValueChange = { aiModel = it; settings.aiModel = it },
+                    label = { Text("Modell") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Wird für die KI-Suche gebraucht. Der Schlüssel bleibt nur auf diesem Gerät.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Card("Diagnose") {
+                var result by remember { mutableStateOf<String?>(null) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                OutlinedButton(onClick = {
+                    result = "Prüfe …"
+                    scope.launch { result = runCatching { client.testImage() }.getOrElse { "Fehler: ${it.message}" } }
+                }) { Text("Cover-Laden testen") }
+                result?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            Card("🔄 Updates") {
+                Text("Installiert: Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
+                if (!com.example.sunflix.data.Updater.available) {
+                    Text("Selbst-Update ist in diesem Build nicht eingerichtet.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    var auto by remember { mutableStateOf(com.example.sunflix.data.Updater.autoCheck(context)) }
+                    var checking by remember { mutableStateOf(false) }
+                    var result by remember { mutableStateOf<String?>(null) }
+                    var found by remember { mutableStateOf<com.example.sunflix.data.UpdateInfo?>(null) }
+                    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+                    Choice("Automatisch nach Updates suchen", auto) {
+                        auto = !auto; com.example.sunflix.data.Updater.setAutoCheck(context, auto)
+                    }
+                    OutlinedButton(enabled = !checking, onClick = {
+                        checking = true; result = null
+                        updateScope.launch {
+                            result = try {
+                                val u = com.example.sunflix.data.Updater.check(context)
+                                found = u
+                                if (u == null) "✓ Du hast die neueste Version." else null
+                            } catch (e: Exception) { "Fehler: ${e.message}" }
+                            checking = false
+                        }
+                    }) { Text(if (checking) "Suche …" else "Nach Updates suchen") }
+                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    found?.let { com.example.sunflix.ui.UpdateDialog(it, onDismiss = { found = null }) }
+                }
+            }
+
+            Card("Info") {
+                Text("Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Card(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NightSurface)
+            .padding(16.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        content()
+    }
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onSelect).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Text(label)
+    }
+}
+
+/** Kinder-Modus: einrichten (Altersgrenze, PIN) bzw. mit PIN beenden. */
+@Composable
+private fun KidsCard(settings: Settings) {
+    val kids = com.example.sunflix.data.KidsMode
+    var maxAge by remember { mutableIntStateOf(settings.kidsMaxAge) }
+    var showUnrated by remember { mutableStateOf(settings.kidsShowUnrated) }
+    var pin by remember { mutableStateOf("") }
+    var askPin by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    Card(if (kids.active) "🧸 Kinder-Modus ist an" else "🧸 Kinder-Modus") {
+        if (kids.active) {
+            Text("Es werden nur Inhalte bis FSK ${kids.maxAge} gezeigt.")
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { askPin = true; pinInput = ""; pinError = null }) { Text("Kinder-Modus beenden …") }
+        } else {
+            Text("Zeigt nur Filme und Serien bis zur gewählten Altersfreigabe. Beenden geht nur mit PIN.")
+            Spacer(Modifier.height(8.dp))
+            Text("Höchste Freigabe", fontWeight = FontWeight.SemiBold)
+            com.example.sunflix.data.KidsMode.AGE_OPTIONS.forEach { age ->
+                Choice("FSK $age", maxAge == age) { maxAge = age }
+            }
+            Choice("Auch Titel ohne Altersfreigabe zeigen", showUnrated) { showUnrated = !showUnrated }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = pin,
+                onValueChange = { v -> pin = v.filter { it.isDigit() }.take(4) },
+                label = { Text("PIN (4 Ziffern)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.Button(
+                enabled = pin.length == 4,
+                onClick = {
+                    settings.kidsPin = pin
+                    settings.kidsMaxAge = maxAge
+                    settings.kidsShowUnrated = showUnrated
+                    settings.kidsActive = true
+                    kids.load(settings)
+                }
+            ) { Text("Kinder-Modus starten") }
+        }
+    }
+
+    if (askPin) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askPin = false },
+            title = { Text("PIN eingeben") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { v -> pinInput = v.filter { it.isDigit() }.take(4) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    )
+                    pinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    if (pinInput == settings.kidsPin) {
+                        settings.kidsActive = false
+                        kids.load(settings)
+                        askPin = false
+                    } else {
+                        pinError = "Falsche PIN"
+                    }
+                }) { Text("Beenden") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { askPin = false }) { Text("Abbrechen") }
+            }
+        )
+    }
+}

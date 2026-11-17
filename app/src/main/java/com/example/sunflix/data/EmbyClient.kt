@@ -1,0 +1,370 @@
+package com.example.sunflix.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+
+class EmbyException(message: String) : IOException(message)
+
+data class LoginResult(val userId: String, val token: String, val userName: String, val imageTag: String? = null)
+
+/** Benutzer, die der Server auf dem Anmeldebildschirm zeigt. */
+data class PublicUser(val id: String, val name: String, val imageTag: String?, val hasPassword: Boolean)
+
+/**
+ * Schlanker Client für die Emby-REST-API (ohne Zusatzbibliotheken).
+ * userId/token sind null, solange noch nicht angemeldet.
+ */
+class EmbyClient(
+    serverUrl: String,
+    private val deviceId: String,
+    val userId: String? = null,
+    val token: String? = null,
+) {
+    val baseUrl: String = normalize(serverUrl)
+    private val api = "$baseUrl/emby"
+
+    companion object {
+        private const val FIELDS = "Overview,Path,ProductionYear,Genres,CommunityRating,OfficialRating,PrimaryImageAspectRatio" +
+            "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
+
+        fun normalize(url: String): String {
+            var u = url.trim().trimEnd('/')
+            if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) u = "http://$u"
+            if (u.endsWith("/emby", true)) u = u.dropLast(5)
+            return u
+        }
+
+        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    }
+
+    private fun authHeader(): String =
+        "MediaBrowser Client=\"Sunflix\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"2.0\"" +
+            (token?.let { ", Token=\"$it\"" } ?: "")
+
+    private suspend fun call(method: String, path: String, body: JSONObject? = null): String =
+        withContext(Dispatchers.IO) {
+            val conn = URL(api + path).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = method
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 30_000
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("X-Emby-Authorization", authHeader())
+                token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+                if (body != null) {
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    throw EmbyException(
+                        when (code) {
+                            401 -> "Anmeldung fehlgeschlagen – Benutzer oder Passwort falsch"
+                            404 -> "Emby-Server nicht gefunden (404) – Adresse prüfen"
+                            else -> "Serverfehler ($code)"
+                        }
+                    )
+                }
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    private fun parseItems(json: String): List<EmbyItem> {
+        val trimmed = json.trimStart()
+        val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("Items") ?: JSONArray()
+        // Kinder-Modus filtert überall zentral
+        return List(arr.length()) { EmbyItem.from(arr.getJSONObject(it)) }.filter { KidsMode.allows(it) }
+    }
+
+    suspend fun login(user: String, password: String): LoginResult {
+        val json = JSONObject(
+            call("POST", "/Users/AuthenticateByName", JSONObject().put("Username", user).put("Pw", password))
+        )
+        val u = json.getJSONObject("User")
+        return LoginResult(u.getString("Id"), json.getString("AccessToken"), u.str("Name") ?: user, u.str("PrimaryImageTag"))
+    }
+
+    /** Öffentlich sichtbare Benutzer des Servers (ohne Anmeldung abrufbar). */
+    suspend fun publicUsers(): List<PublicUser> {
+        val arr = JSONArray(call("GET", "/Users/Public"))
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            PublicUser(
+                o.getString("Id"), o.str("Name") ?: "?", o.str("PrimaryImageTag"),
+                o.optBoolean("HasPassword", o.optBoolean("HasConfiguredPassword", true))
+            )
+        }
+    }
+
+    fun userImageUrl(userId: String, tag: String?): String =
+        "$api/Users/$userId/Images/Primary?maxHeight=300" + (tag?.let { "&tag=$it" } ?: "")
+
+    // ---- Wiedergabe an Emby melden (Weiterschauen, gesehen, Server-Status) ----
+
+    suspend fun reportPlaying(body: JSONObject) { call("POST", "/Sessions/Playing", body) }
+    suspend fun reportProgress(body: JSONObject) { call("POST", "/Sessions/Playing/Progress", body) }
+    suspend fun reportStopped(body: JSONObject) { call("POST", "/Sessions/Playing/Stopped", body) }
+
+    /** Beendet die Umwandlung auf dem Server, wenn der Player geschlossen wird. */
+    suspend fun stopEncoding(playSessionId: String) {
+        runCatching { call("DELETE", "/Videos/ActiveEncodings?DeviceId=$deviceId&PlaySessionId=$playSessionId") }
+    }
+
+    /** Rohe GET-Anfrage (für Auswertungen wie den Mediathek-Doktor). */
+    suspend fun rawGet(path: String): String = call("GET", path)
+
+    /** Metadaten und Bilder eines Titels neu einlesen lassen (Administrator). */
+    suspend fun refreshMetadata(itemId: String) {
+        call(
+            "POST",
+            "/Items/$itemId/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh" +
+                "&ReplaceAllMetadata=false&ReplaceAllImages=false",
+            JSONObject()
+        )
+    }
+
+    /** Zufällige, noch nicht gesehene Highlights mit Hintergrundbild – für das Banner auf der Startseite. */
+    suspend fun heroItems(): List<EmbyItem> =
+        parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie,Series&SortBy=Random&Limit=8" +
+                    "&IsPlayed=false&ImageTypes=Backdrop&Fields=Overview,Genres,ProductionYear,OfficialRating,CommunityRating" +
+                    "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Backdrop,Logo,Primary"
+            )
+        ).filter { it.backdropTag != null }
+
+    suspend fun libraries(): List<EmbyItem> = parseItems(call("GET", "/Users/$userId/Views"))
+
+    suspend fun latest(): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items/Latest?Limit=30&Fields=$FIELDS"))
+
+    /** Neueste Einträge einer Bibliothek – wie die Reihen „Neueste Filme“ in der Emby-App. */
+    suspend fun latestIn(libraryId: String): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items/Latest?ParentId=$libraryId&Limit=24&Fields=$FIELDS"))
+
+    /** Prüft, ob ein Cover geladen werden kann (für die Diagnose in den Einstellungen). */
+    suspend fun testImage(): String = withContext(Dispatchers.IO) {
+        val item = latest().firstOrNull() ?: return@withContext "Keine Einträge gefunden"
+        val url = imageUrl(item.id, item.primaryTag)
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            "„${item.name}“: Bild-Tag ${item.primaryTag ?: "fehlt"}, " +
+                "Antwort ${conn.responseCode} (${conn.contentType ?: "?"})\n$url"
+        } catch (e: Exception) {
+            "Fehler: ${e.message}\n$url"
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun resume(): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items/Resume?Limit=20&MediaTypes=Video&Fields=$FIELDS"))
+
+    /**
+     * Inhalt einer Bibliothek/eines Ordners.
+     * Bibliotheken werden rekursiv durchsucht, damit Filme in Unterordnern
+     * (z. B. Filme/Action/Alien/…) direkt als Filme mit Cover erscheinen.
+     */
+    /** Welche Typen eine Bibliothek rekursiv liefert – null = normale Ordneransicht (Staffeln, Folgen …). */
+    fun libraryTypes(type: String?, collectionType: String?): String? = when {
+            type == "Series" || type == "Season" || type == "BoxSet" -> null      // Staffeln/Folgen/Sammlung: direkte Kinder
+            collectionType == "movies" -> "Movie"
+            collectionType == "tvshows" -> "Series"
+            collectionType == "boxsets" -> "BoxSet"
+            collectionType == "music" -> "MusicAlbum"
+            collectionType == "homevideos" -> "Video,Movie"
+            type == "CollectionFolder" || type == "Folder" || type == "UserView" -> "Movie,Series,Video"
+            else -> null
+        }
+
+    suspend fun browse(
+        parentId: String,
+        type: String?,
+        collectionType: String?,
+        sort: SortOption = SortOption.Name,
+        descending: Boolean = false,
+        unwatchedOnly: Boolean = false,
+    ): List<EmbyItem> {
+        val include = libraryTypes(type, collectionType) ?: return children(parentId)
+        return parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?ParentId=$parentId&Recursive=true&IncludeItemTypes=$include" +
+                    "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" +
+                    (if (unwatchedOnly) "&Filters=IsUnplayed" else "") +
+                    "&Fields=$FIELDS"
+            )
+        )
+    }
+
+    /** Alle Folgen einer Serie. */
+    suspend fun episodes(seriesId: String): List<EmbyItem> =
+        parseItems(call("GET", "/Shows/$seriesId/Episodes?UserId=$userId&Fields=$FIELDS"))
+
+    /**
+     * Echte Medienquelle des Titels (ID + Containerformat).
+     * Emby braucht die richtige MediaSourceId – die ist nicht immer gleich der Item-ID.
+     */
+    suspend fun mediaSource(itemId: String): MediaSourceInfo? = runCatching {
+        val o = JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources"))
+        val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return@runCatching null
+        MediaSourceInfo(
+            id = src.str("Id") ?: itemId,
+            container = src.str("Container")?.substringBefore(',')?.lowercase(),
+        )
+    }.getOrNull()
+
+    /** Laufende Wiedergaben und verbundene Geräte (alle nur für Administratoren). */
+    suspend fun sessions(): List<SessionInfo> = try {
+        ServerStatusParser.sessions(JSONArray(call("GET", "/Sessions?ActiveWithinSeconds=960")))
+    } catch (e: EmbyException) {
+        if (e.message?.contains("401") == true || e.message?.contains("403") == true || e.message?.contains("Anmeldung") == true)
+            throw EmbyException("Nur Administratoren sehen alle Wiedergaben auf dem Server")
+        else throw e
+    }
+
+    /** Servername, Version und Anzahl der Medien. */
+    suspend fun serverInfo(): ServerInfo {
+        val info = runCatching { JSONObject(call("GET", "/System/Info")) }
+            .getOrElse { JSONObject(call("GET", "/System/Info/Public")) }
+        val counts = runCatching { JSONObject(call("GET", "/Items/Counts?UserId=$userId")) }.getOrNull()
+        return ServerInfo(
+            name = info.str("ServerName") ?: "Emby-Server",
+            version = info.str("Version") ?: "?",
+            os = info.str("OperatingSystemDisplayName") ?: info.str("OperatingSystem"),
+            movies = counts?.int("MovieCount"),
+            series = counts?.int("SeriesCount"),
+            episodes = counts?.int("EpisodeCount"),
+        )
+    }
+
+    /** Text-Untertitel + Anzahl Bild-Untertitel (für die Übersicht auf der Detailseite). */
+    suspend fun subtitleOverview(itemId: String): Pair<List<SubtitleTrack>, Int> {
+        val o = JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources,MediaStreams"))
+        return Subtitles.tracksFrom(o) to Subtitles.imageTrackCount(o)
+    }
+
+    /** Text-Untertitelspuren eines Films/einer Folge. */
+    suspend fun subtitleTracks(itemId: String): List<SubtitleTrack> =
+        Subtitles.tracksFrom(JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources,MediaStreams")))
+
+    /** Direkte URL einer Untertitelspur (für den Player). */
+    fun subtitleUrl(itemId: String, track: SubtitleTrack): String =
+        "$api/Videos/$itemId/${track.mediaSourceId}/Subtitles/${track.index}/Stream.srt?api_key=$token"
+
+    /** Untertitel als SRT (Emby wandelt ASS/VTT usw. automatisch um). */
+    suspend fun subtitleSrt(itemId: String, track: SubtitleTrack): String =
+        call("GET", "/Videos/$itemId/${track.mediaSourceId}/Subtitles/${track.index}/Stream.srt")
+
+    /** Alle Filme und Serien des Benutzers – Grundlage für die KI-Empfehlungen. */
+    suspend fun catalog(): List<EmbyItem> =
+        parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie,Series&SortBy=SortName" +
+                    "&Fields=Genres,ProductionYear,CommunityRating,OfficialRating,Path,PremiereDate" +
+                    "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
+            )
+        )
+
+    suspend fun children(parentId: String): List<EmbyItem> =
+        parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?ParentId=$parentId&SortBy=ParentIndexNumber,IndexNumber,SortName" +
+                    "&SortOrder=Ascending&Fields=$FIELDS"
+            )
+        )
+
+    suspend fun search(query: String): List<EmbyItem> =
+        parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?SearchTerm=${enc(query)}&Recursive=true&Limit=60" +
+                    "&IncludeItemTypes=Movie,Series,Episode&Fields=$FIELDS"
+            )
+        )
+
+    /** Alle Filme und Serien mit dieser Person aus der eigenen Sammlung (neueste zuerst). */
+    suspend fun personItems(personId: String): List<EmbyItem> =
+        parseItems(
+            call(
+                "GET",
+                "/Users/$userId/Items?PersonIds=$personId&Recursive=true&IncludeItemTypes=Movie,Series" +
+                    "&SortBy=ProductionYear,SortName&SortOrder=Descending&Fields=$FIELDS"
+            )
+        )
+
+    /** Personen-Details (Foto, Biografie). */
+    suspend fun person(personId: String): EmbyItem =
+        EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$personId?Fields=Overview")))
+
+    /** Item inklusive Besetzung. */
+    suspend fun itemWithPeople(id: String): EmbyItem =
+        EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=$FIELDS,People")))
+
+    suspend fun item(id: String): EmbyItem =
+        EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=$FIELDS")))
+
+    // ---- URLs für Bilder und Wiedergabe ----
+
+    fun imageUrl(itemId: String, tag: String?, type: String = "Primary", maxHeight: Int = 450): String =
+        "$api/Items/$itemId/Images/$type?maxHeight=$maxHeight&quality=90" +
+            (tag?.let { "&tag=$it" } ?: "") + (token?.let { "&api_key=$it" } ?: "")
+
+    /** Originaldatei ohne Umwandlung (schnell, beste Qualität). */
+    fun directStreamUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
+        "$api/Videos/${item.id}/stream${source?.container?.let { ".$it" } ?: ""}?Static=true" +
+            (source?.let { "&MediaSourceId=${it.id}" } ?: "") +
+            "&DeviceId=$deviceId&api_key=$token"
+
+    /** Vom Server umgewandelt (HLS) – für DVD-/BD-Ordner und problematische Formate. */
+    fun hlsUrl(
+        item: EmbyItem,
+        videoBitrate: Int = 10_000_000,
+        source: MediaSourceInfo? = null,
+        playSessionId: String = UUID.randomUUID().toString(),
+    ): String =
+        "$api/Videos/${item.id}/master.m3u8?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
+            "&VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
+            "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId&api_key=$token"
+
+    /** Kleinere Download-Version: vom Server auf H.264 720p ~2 Mbit/s umgewandelt. */
+    fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
+        "$api/Videos/${item.id}/stream.mp4?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
+            "VideoCodec=h264&AudioCodec=aac&VideoBitrate=2000000&AudioBitrate=128000&MaxAudioChannels=2" +
+            "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId&api_key=$token"
+
+    /**
+     * Rohe ISO-Datei für die VLC-Engine (mit Menü).
+     * Der Emby-Benutzer braucht dafür die Berechtigung „Medien herunterladen“.
+     */
+    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download?api_key=$token"
+}
+
+/** Sortierungen wie in der Emby-App. defaultDescending = sinnvolle Standardrichtung. */
+enum class SortOption(val label: String, val apiValue: String, val defaultDescending: Boolean) {
+    Name("Name", "SortName", false),
+    DateAdded("Hinzugefügt", "DateCreated,SortName", true),
+    Year("Erscheinungsjahr", "ProductionYear,PremiereDate,SortName", true),
+    Rating("Bewertung", "CommunityRating,SortName", true),
+    Runtime("Laufzeit", "Runtime,SortName", false),
+    DatePlayed("Zuletzt gesehen", "DatePlayed,SortName", true),
+    PlayCount("Wiedergaben", "PlayCount,SortName", true),
+    Random("Zufällig", "Random", false),
+}
+
+/** Medienquelle eines Titels. */
+data class MediaSourceInfo(val id: String, val container: String?)
