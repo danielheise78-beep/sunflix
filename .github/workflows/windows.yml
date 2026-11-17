@@ -1,0 +1,59 @@
+name: Sunflix Windows bauen
+
+# Baut „Sunflix Windows 1.N“ als Installer (.msi) und portable ZIP-Version.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        shell: bash
+        run: echo "VER=1.$(( ${{ github.run_number }} - 1 ))" >> "$GITHUB_ENV"
+
+      - name: Bauen
+        working-directory: windows
+        shell: pwsh
+        run: ./gradlew.bat packageMsi createDistributable "-PappVersion=$env:VER" --no-daemon --stacktrace
+
+      - name: Dateien einsammeln
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $msi = Get-ChildItem windows/build/compose/binaries/main/msi/*.msi | Select-Object -First 1
+          Copy-Item $msi.FullName "out/Sunflix-Windows-$env:VER.msi"
+          Compress-Archive -Path windows/build/compose/binaries/main/app/Sunflix -DestinationPath "out/Sunflix-Windows-$env:VER-portable.zip"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-v${{ env.VER }}
+          name: Sunflix Windows ${{ env.VER }}
+          make_latest: false
+          body: |
+            Sunflix für Windows ${{ env.VER }}
+            - **.msi** = Installer (Startmenü + Desktop-Verknüpfung)
+            - **-portable.zip** = ohne Installation, entpacken und Sunflix.exe starten
+            Zum Abspielen wird VLC benötigt (videolan.org).
+          files: out/*

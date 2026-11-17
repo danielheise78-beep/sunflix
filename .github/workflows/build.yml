@@ -4,6 +4,10 @@ name: Sunflix bauen
 on:
   push:
     branches: [main]
+    # Änderungen am Windows-Client lösen keinen Android-Build aus
+    paths-ignore:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:
