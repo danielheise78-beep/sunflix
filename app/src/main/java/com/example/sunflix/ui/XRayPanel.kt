@@ -52,7 +52,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * Wird von beiden Playern über dem Video eingeblendet.
  */
 @Composable
-fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit) {
+fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit, onSeek: ((Long) -> Unit)? = null) {
     val context = LocalContext.current
     val client: EmbyClient? = androidx.compose.runtime.remember { SessionStore(context).client() }
     if (client == null) return
@@ -82,6 +82,19 @@ fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("✕", color = Color.White, fontSize = 18.sp) }
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            // Kapitel und Song-Erkennung
+            val itemState by rememberLoad(itemId) { client.item(itemId) }
+            itemState.valueOrNull?.let { item ->
+                SongButton(client, itemId, positionMs)
+                if (onSeek != null) {
+                    var chaptersOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    androidx.compose.material3.TextButton(onClick = { chaptersOpen = !chaptersOpen }) {
+                        Text(if (chaptersOpen) "📑 Kapitel ▲" else "📑 Kapitel ▼", color = SunYellow)
+                    }
+                    if (chaptersOpen) ChapterList(client, item, positionMs, onSeek)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             when (val s = state) {
                 is Load.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = SunYellow, strokeWidth = 2.dp)

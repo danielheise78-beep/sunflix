@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -64,6 +65,7 @@ fun HomeScreen(
                             }
                             e.id == layout.HERO -> HeroBanner(client, onOpen)
                             e.id == layout.ANNIVERSARY -> AnniversaryRow(client, onOpen)
+                            e.id == layout.BIRTH_YEAR -> BirthYearRow(client, onOpen)
                             e.id == layout.LIBRARIES -> {
                                 SectionTitle("Meine Medien")
                                 PosterRow(sortedLibs, client, onOpen)
@@ -101,4 +103,38 @@ private fun AnniversaryRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
     val labels = list.associate { it.item.id to com.example.sunflix.data.Anniversaries.label(it) }
     SectionTitle(title)
     PosterRow(list.map { it.item }.take(30), client, onOpen, subtitleOf = { labels[it.id] })
+}
+
+/** „Dein Jahrgang im Kino“ – Filme aus dem Geburtsjahr + was damals im Kino los war (KI). */
+@Composable
+private fun BirthYearRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = androidx.compose.runtime.remember { com.example.sunflix.data.Settings(context) }
+    val year = settings.birthYear
+    if (year < 1900) return
+    val films by rememberLoad(client, year) {
+        com.example.sunflix.data.CatalogCache.get(client)
+            .filter { it.year == year }
+            .sortedByDescending { it.communityRating ?: 0.0 }
+    }
+    val fact by rememberLoad(year) {
+        val prefs = context.getSharedPreferences("sunflix_birthyear", android.content.Context.MODE_PRIVATE)
+        prefs.getString("fact_$year", null) ?: run {
+            if (settings.openRouterKey.isBlank()) "" else
+                com.example.sunflix.data.AiClient(settings.openRouterKey, settings.aiModel).cinemaYear(year)
+                    .also { t -> prefs.edit().putString("fact_$year", t).apply() }
+        }
+    }
+    val list = films.valueOrNull.orEmpty()
+    if (list.isEmpty()) return
+    SectionTitle("🍼 Dein Jahrgang $year im Kino")
+    fact.valueOrNull?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            it,
+            androidx.compose.ui.Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    PosterRow(list.take(30), client, onOpen)
 }

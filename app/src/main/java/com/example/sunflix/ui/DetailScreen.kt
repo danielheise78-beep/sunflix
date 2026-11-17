@@ -143,6 +143,18 @@ private fun DetailContent(
 
             DownloadSection(client, item)
 
+            // KI-Kapitel
+            if ((item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder) {
+                var chaptersOpen by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { chaptersOpen = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("📑 Kapitel")
+                }
+                if (chaptersOpen) ChaptersDialog(client, item, onPlayFrom = { ms ->
+                    chaptersOpen = false
+                    Playback.play(context, client, item, ms)
+                }, onDismiss = { chaptersOpen = false })
+            }
+
             // Verwaltung (Administrator)
             var editing by remember { mutableStateOf(false) }
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

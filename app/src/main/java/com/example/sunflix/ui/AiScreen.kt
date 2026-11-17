@@ -124,7 +124,10 @@ fun AiScreen(
     LaunchedEffect(initialQuery) { if (initialQuery != null && result == null) ask(initialQuery) }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(title = "✨ KI-Suche", onBack = onBack)
+        val listen = rememberVoiceInput { spoken -> query = spoken; ask(spoken) }
+        TopBar(title = "✨ KI-Suche", onBack = onBack) {
+            androidx.compose.material3.TextButton(onClick = listen) { Text("🎙") }
+        }
 
         if (initialQuery == null) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {

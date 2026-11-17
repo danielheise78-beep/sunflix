@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> Unit)? = null) {
@@ -39,8 +40,28 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var voiceStatus by remember { mutableStateOf<String?>(null) }
+    val listen = rememberVoiceInput { spoken ->
+        query = spoken
+        voiceStatus = "🎙 „$spoken“ – KI überlegt …"
+        scope.launch {
+            voiceStatus = try {
+                when (val r = runVoiceCommand(context, client, spoken)) {
+                    is VoiceResult.Played -> "▶ Spiele ${r.title}"
+                    is VoiceResult.Open -> { onOpen(r.item); null }
+                    is VoiceResult.Search -> { query = r.query; null }
+                }
+            } catch (e: Exception) { "Sprachbefehl: ${e.message}" }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        TopBar(title = "Suche", onBack = onBack)
+        TopBar(title = "Suche", onBack = onBack) {
+            androidx.compose.material3.TextButton(onClick = listen) { Text("🎙 Sprechen") }
+        }
+        voiceStatus?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = com.example.sunflix.ui.theme.SunYellow) }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },

@@ -218,6 +218,27 @@ fun SettingsScreen(
                     { settings.sabUrl = it }, { settings.sabKey = it })
             }
 
+            Card("🎵 Song-Erkennung · 🍼 Jahrgang") {
+                var audd by remember { mutableStateOf(settings.auddKey) }
+                var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
+                OutlinedTextField(
+                    value = audd, onValueChange = { audd = it; settings.auddKey = it },
+                    label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+                )
+                Text("Für „🎵 Welcher Song läuft?“ im Pause-Panel des Players.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = birth,
+                    onValueChange = { v -> birth = v.filter { it.isDigit() }.take(4); settings.birthYear = birth.toIntOrNull() ?: 0 },
+                    label = { Text("Dein Geburtsjahr") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                )
+                Text("Zeigt auf der Startseite „Dein Jahrgang im Kino“.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
             Card("KI (OpenRouter)") {
                 OutlinedTextField(
                     value = aiKey,

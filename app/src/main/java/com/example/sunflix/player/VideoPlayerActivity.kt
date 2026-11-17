@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.app.AlertDialog
 import android.view.Gravity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -62,6 +64,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private var usedFallback = false
     private var reporter: PlaybackReporter? = null
     private var playerView: PlayerView? = null
+    private var seriesId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +87,18 @@ class VideoPlayerActivity : ComponentActivity() {
                     exo.play()
                 } else {
                     showError(error, title, startMs)
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    com.example.sunflix.data.IntroSkip.learnFromSeek(
+                        this@VideoPlayerActivity, seriesId, oldPosition.positionMs, newPosition.positionMs
+                    )
                 }
             }
 
@@ -136,7 +151,11 @@ class VideoPlayerActivity : ComponentActivity() {
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
-                            xrayAt?.let { pos -> XRayPanel(itemId, pos, onClose = { xrayAt = null }) }
+                            xrayAt?.let { pos ->
+                                XRayPanel(itemId, pos, onClose = { xrayAt = null }, onSeek = { ms ->
+                                    exo.seekTo(ms); xrayAt = null; exo.play()
+                                })
+                            }
                         }
                     }
                 },
@@ -146,6 +165,38 @@ class VideoPlayerActivity : ComponentActivity() {
                     Gravity.END
                 )
             )
+        }
+        if (itemId != null) {
+            // „Intro überspringen“ / „Nächste Folge“ unten rechts
+            root.addView(
+                ComposeView(this).apply {
+                    setContent {
+                        SunflixTheme {
+                            com.example.sunflix.ui.PlayerExtras(
+                                itemId = itemId,
+                                position = { exo.currentPosition },
+                                duration = { exo.duration.coerceAtLeast(0) },
+                                onSeek = { exo.seekTo(it) },
+                                onPlayNext = { next ->
+                                    com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
+                                        Playback.play(this@VideoPlayerActivity, it, next)
+                                    }
+                                    finish()
+                                }
+                            )
+                        }
+                    }
+                },
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.END
+                ).apply { setMargins(0, 0, 48, 220) }
+            )
+            // Serie merken, damit Intro-Sprünge gelernt werden können
+            lifecycleScope.launch {
+                seriesId = runCatching { com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.item(itemId)?.seriesId }.getOrNull()
+            }
         }
         setContentView(root)
         this.playerView = playerView

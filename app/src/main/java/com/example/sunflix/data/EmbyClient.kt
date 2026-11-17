@@ -211,6 +211,10 @@ class EmbyClient(
         )
     }
 
+    /** Nächste ungesehene Folge einer Serie. */
+    suspend fun nextUp(seriesId: String): EmbyItem? =
+        parseItems(call("GET", "/Shows/NextUp?SeriesId=$seriesId&UserId=$userId&Limit=1&Fields=$FIELDS")).firstOrNull()
+
     /** Alle Folgen einer Serie. */
     suspend fun episodes(seriesId: String): List<EmbyItem> =
         parseItems(call("GET", "/Shows/$seriesId/Episodes?UserId=$userId&Fields=$FIELDS"))
@@ -349,6 +353,11 @@ class EmbyClient(
         "$api/Videos/${item.id}/master.m3u8?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "&VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
             "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId&api_key=$token"
+
+    /** Kurzer Tonausschnitt als MP3 ab einer Position (für die Song-Erkennung). */
+    fun audioSnippetUrl(itemId: String, startMs: Long): String =
+        "$api/Videos/$itemId/stream.mp3?AudioCodec=mp3&AudioBitrate=128000&MaxAudioChannels=2" +
+            "&StartTimeTicks=${startMs * 10_000}&DeviceId=$deviceId&PlaySessionId=${UUID.randomUUID()}&api_key=$token"
 
     /** Kleinere Download-Version: vom Server auf H.264 720p ~2 Mbit/s umgewandelt. */
     fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =

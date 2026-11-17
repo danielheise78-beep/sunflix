@@ -92,6 +92,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("notifyNew", true)
         set(v) = prefs.edit { putBoolean("notifyNew", v) }
 
+    /** API-Schlüssel für die Song-Erkennung (audd.io) */
+    var auddKey: String
+        get() = prefs.getString("auddKey", "") ?: ""
+        set(v) = prefs.edit { putString("auddKey", v.trim()) }
+
+    /** Geburtsjahr für „Dein Jahrgang im Kino“ (0 = nicht gesetzt) */
+    var birthYear: Int
+        get() = prefs.getInt("birthYear", 0)
+        set(v) = prefs.edit { putInt("birthYear", v) }
+
     var openRouterKey: String
         get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_KEY
         set(v) = prefs.edit { putString("openRouterKey", v.trim()) }

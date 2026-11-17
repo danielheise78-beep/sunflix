@@ -336,6 +336,72 @@ class AiClient(private val apiKey: String, private val model: String) {
         }
     }
 
+    /** Kleiner Helfer: Systemtext + Nutzertext → JSON-Antwort. */
+    private suspend fun askJson(system: String, user: String, temperature: Double = 0.3): JSONObject = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", temperature)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", user))
+            )
+        extractJson(post(body))
+    }
+
+    /** KI-Kapitel: 8–15 benannte Kapitel aus den Untertiteln. (Startzeit ms, Titel) */
+    suspend fun chapters(title: String, transcript: String): List<Pair<Long, String>> {
+        val json = askJson(
+            """
+            Teile den Film bzw. die Folge anhand der Untertitel (mit Zeitstempeln [H:MM:SS]) in 8 bis 15 Kapitel ein,
+            wie auf einer DVD. Jedes Kapitel bekommt einen kurzen, spoilerarmen, deutschen Titel (2–5 Wörter),
+            z. B. „Der Banküberfall“, „Flucht über die Dächer“. Das erste Kapitel beginnt bei 0:00:00.
+            Antworte NUR mit JSON: {"kapitel": [{"zeit": "H:MM:SS", "titel": "…"}]}
+            """.trimIndent(),
+            "TITEL: $title\n\nUNTERTITEL:\n$transcript"
+        )
+        val arr = json.optJSONArray("kapitel") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val ms = parseTime(o.optString("zeit")) ?: return@mapNotNull null
+            ms to o.optString("titel")
+        }.sortedBy { it.first }
+    }
+
+    /**
+     * Sprachbefehl verstehen: „Spiel den Film mit dem Hai“, „Nächste Folge von The Office“, „Zeig mir Komödien“.
+     * Ergebnis: (aktion: abspielen|zeigen|suchen, Nummer in der Liste oder -1, Suchbegriff)
+     */
+    suspend fun voiceCommand(spoken: String, catalog: List<EmbyItem>): Triple<String, Int, String> {
+        val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+        val json = askJson(
+            """
+            Du steuerst eine Mediathek-App per Sprache. Du bekommst die Liste der Filme und Serien (Nr|Titel (Jahr)|Typ|…)
+            und einen gesprochenen Befehl (Spracherkennung, kann Fehler enthalten).
+            - Will der Nutzer etwas sehen/abspielen und es passt eindeutig ein Titel: {"aktion":"abspielen","nr":N}
+            - Will er Infos zu einem bestimmten Titel: {"aktion":"zeigen","nr":N}
+            - Sonst (allgemeine Wünsche, mehrere passende Titel): {"aktion":"suchen","suchbegriff":"kurzer Begriff für die Suche"}
+            Nutze dein Filmwissen (z. B. „der Film mit dem Hai“ = Der weiße Hai). Bei Serien wird automatisch die nächste Folge gespielt.
+            Antworte NUR mit JSON.
+            """.trimIndent(),
+            "LISTE:\n$listing\n\nBEFEHL: $spoken",
+            temperature = 0.1,
+        )
+        val action = json.optString("aktion", "suchen")
+        val nr = json.optInt("nr", -1).takeIf { it in catalog.indices } ?: -1
+        return Triple(if (nr < 0 && action != "suchen") "suchen" else action, nr, json.optString("suchbegriff", spoken))
+    }
+
+    /** Ein kurzer Absatz: Was war im Kino-Jahr X los? */
+    suspend fun cinemaYear(year: Int): String = askJson(
+        """
+        Erzähle in 2–3 lockeren deutschen Sätzen, was im Kinojahr $year los war: die größten Hits, ein Oscar-Gewinner,
+        ein besonderer Moment. Antworte NUR mit JSON: {"text": "…"}
+        """.trimIndent(),
+        "Jahr: $year", temperature = 0.6
+    ).optString("text")
+
     /** Kandidat für die mediathekweite Szenen-Suche (bei Serien mit vermuteter Staffel/Folge). */
     data class SceneCandidate(val catalogIndex: Int, val season: Int?, val episode: Int?)
 

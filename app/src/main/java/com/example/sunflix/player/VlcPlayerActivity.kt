@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -96,6 +98,7 @@ class VlcPlayerActivity : ComponentActivity() {
     private val ui = UiState()
     private var discMode = false
     private var reporter: PlaybackReporter? = null
+    private var seriesId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,7 +150,12 @@ class VlcPlayerActivity : ComponentActivity() {
         }
 
         videoLayout = VLCVideoLayout(this)
-        intent.getStringExtra(EXTRA_ITEM)?.let { reporter = PlaybackReporter(this, it, url) }
+        intent.getStringExtra(EXTRA_ITEM)?.let { id ->
+            reporter = PlaybackReporter(this, id, url)
+            lifecycleScope.launch {
+                seriesId = runCatching { com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.item(id)?.seriesId }.getOrNull()
+            }
+        }
 
         Media(libVlc, Uri.parse(url)).also { media ->
             media.setHWDecoderEnabled(true, false)
@@ -227,7 +235,14 @@ class VlcPlayerActivity : ComponentActivity() {
     private fun seekBy(deltaMs: Long) {
         val length = player.length
         if (length <= 0) return
-        player.setTime((player.time + deltaMs).coerceIn(0L, length))
+        seekTo((player.time + deltaMs).coerceIn(0L, length))
+    }
+
+    /** Springen – und dabei lernen, wo das Intro einer Serie endet. */
+    private fun seekTo(ms: Long) {
+        val from = player.time
+        player.setTime(ms)
+        com.example.sunflix.data.IntroSkip.learnFromSeek(this, seriesId, from, ms)
     }
 
     /** Fernbedienung / Tastatur: Pfeiltasten steuern das Disc-Menü bzw. spulen. */
@@ -256,6 +271,7 @@ class VlcPlayerActivity : ComponentActivity() {
 
     @Composable
     private fun PlayerScreen(title: String) {
+        val itemId0 = intent.getStringExtra(EXTRA_ITEM)
         var controlsVisible by remember { mutableStateOf(true) }
 
         // Ausblenden nach 5 s – aber nicht, solange ein Disc-Menü läuft (kurze Titel)
@@ -296,6 +312,24 @@ class VlcPlayerActivity : ComponentActivity() {
                 Controls(title, onClose = ::finish)
             }
 
+            // Intro überspringen / Nächste Folge
+            if (itemId0 != null && !discMode) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 110.dp)) {
+                    com.example.sunflix.ui.PlayerExtras(
+                        itemId = itemId0,
+                        position = { player.time },
+                        duration = { player.length.coerceAtLeast(0) },
+                        onSeek = { player.setTime(it) },
+                        onPlayNext = { next ->
+                            com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.let {
+                                Playback.play(this@VlcPlayerActivity, it, next)
+                            }
+                            finish()
+                        }
+                    )
+                }
+            }
+
             // X-Ray beim Pausieren (nicht im Disc-Menü – dort gibt es keine Text-Untertitel)
             val itemId = intent.getStringExtra(EXTRA_ITEM)
             var xrayClosed by remember { mutableStateOf(false) }
@@ -303,7 +337,9 @@ class VlcPlayerActivity : ComponentActivity() {
             if (!paused) xrayClosed = false
             if (itemId != null && !discMode && paused && !xrayClosed) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, bottom = 96.dp)) {
-                    com.example.sunflix.ui.XRayPanel(itemId, ui.timeMs, onClose = { xrayClosed = true })
+                    com.example.sunflix.ui.XRayPanel(itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
+                        player.setTime(ms); xrayClosed = true; player.play()
+                    })
                 }
             }
         }
@@ -346,7 +382,7 @@ class VlcPlayerActivity : ComponentActivity() {
                         value = progress.coerceIn(0f, 1f),
                         onValueChange = { dragging = true; dragValue = it },
                         onValueChangeFinished = {
-                            player.setTime((dragValue * ui.lengthMs).toLong())
+                            seekTo((dragValue * ui.lengthMs).toLong())
                             dragging = false
                         }
                     )
