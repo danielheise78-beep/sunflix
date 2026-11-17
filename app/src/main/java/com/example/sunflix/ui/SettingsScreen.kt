@@ -199,6 +199,21 @@ fun SettingsScreen(
                 )
             }
 
+            Card("Sonarr · Radarr · SABnzbd") {
+                Text(
+                    "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +
+                        "Settings → General, bei SABnzbd unter Config → General.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ServiceFields("Sonarr", "http://192.168.1.10:8989", settings.sonarrUrl, settings.sonarrKey,
+                    { settings.sonarrUrl = it }, { settings.sonarrKey = it })
+                ServiceFields("Radarr", "http://192.168.1.10:7878", settings.radarrUrl, settings.radarrKey,
+                    { settings.radarrUrl = it }, { settings.radarrKey = it })
+                ServiceFields("SABnzbd", "http://192.168.1.10:8080", settings.sabUrl, settings.sabKey,
+                    { settings.sabUrl = it }, { settings.sabKey = it })
+            }
+
             Card("KI (OpenRouter)") {
                 OutlinedTextField(
                     value = aiKey,
@@ -382,4 +397,27 @@ private fun KidsCard(settings: Settings) {
             }
         )
     }
+}
+
+/** Adresse + API-Schlüssel eines Dienstes. */
+@Composable
+private fun ServiceFields(
+    name: String, placeholder: String, initialUrl: String, initialKey: String,
+    onUrl: (String) -> Unit, onKey: (String) -> Unit,
+) {
+    var url by remember { mutableStateOf(initialUrl) }
+    var key by remember { mutableStateOf(initialKey) }
+    Spacer(Modifier.height(8.dp))
+    Text(name, fontWeight = FontWeight.SemiBold)
+    OutlinedTextField(
+        value = url, onValueChange = { url = it; onUrl(it) },
+        label = { Text("Adresse") }, placeholder = { Text(placeholder) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = key, onValueChange = { key = it; onKey(it) },
+        label = { Text("API-Schlüssel") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth()
+    )
 }

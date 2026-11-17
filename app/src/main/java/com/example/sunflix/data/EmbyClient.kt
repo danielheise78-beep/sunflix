@@ -311,6 +311,13 @@ class EmbyClient(
     suspend fun person(personId: String): EmbyItem =
         EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$personId?Fields=Overview")))
 
+    /** Minimaler Eintrag nur mit ID – öffnet die Detailseite, die den Rest selbst lädt. */
+    fun stub(id: String) = EmbyItem(
+        id = id, name = "", type = "Movie", isFolder = false, overview = null, year = null, runTimeTicks = null,
+        videoType = null, isoType = null, path = null, primaryTag = null, backdropTag = null, collectionType = null,
+        seriesName = null, indexNumber = null, parentIndexNumber = null,
+    )
+
     /** Item inklusive Besetzung. */
     suspend fun itemWithPeople(id: String): EmbyItem =
         EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=$FIELDS,People")))

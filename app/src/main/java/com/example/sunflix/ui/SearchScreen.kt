@@ -50,12 +50,28 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
         )
         result?.let { state ->
             LoadView(state) { list ->
-                if (list.isEmpty()) Text(
-                    "Keine Treffer.",
-                    Modifier.padding(16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ) else ItemGrid(list, client, onOpen)
+                if (list.isEmpty()) {
+                    Text(
+                        "Nicht in deiner Sammlung.",
+                        Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // Gibt es den Titel bei Seerr? Dann direkt anfragen
+                    SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) })
+                } else ItemGrid(list, client, onOpen)
             }
         }
     }
+}
+
+/** Treffer aus Seerr, wenn die eigene Sammlung nichts hat – mit „Anfragen“. */
+@Composable
+private fun SeerrSuggestions(query: String, onOpenLibraryItem: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val seerr = remember { com.example.sunflix.data.SeerrClient.fromSettings(com.example.sunflix.data.Settings(context)) } ?: return
+    val hits by rememberLoad(query) { seerr.search(query).take(12) }
+    var selected by remember { mutableStateOf<com.example.sunflix.data.SeerrMedia?>(null) }
+    val list = hits.valueOrNull.orEmpty()
+    if (list.isNotEmpty()) SeerrRow("Bei Seerr anfragen", list) { selected = it }
+    selected?.let { m -> SeerrDetailDialog(seerr, m, onOpenLibraryItem) { selected = null } }
 }

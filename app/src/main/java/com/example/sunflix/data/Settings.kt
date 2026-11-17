@@ -51,6 +51,25 @@ class Settings(context: Context) {
         get() = prefs.getString("kidsPin", "") ?: ""
         set(v) = prefs.edit { putString("kidsPin", v) }
 
+    var sonarrUrl: String
+        get() = prefs.getString("sonarrUrl", "") ?: ""
+        set(v) = prefs.edit { putString("sonarrUrl", v.trim()) }
+    var sonarrKey: String
+        get() = prefs.getString("sonarrKey", "") ?: ""
+        set(v) = prefs.edit { putString("sonarrKey", v.trim()) }
+    var radarrUrl: String
+        get() = prefs.getString("radarrUrl", "") ?: ""
+        set(v) = prefs.edit { putString("radarrUrl", v.trim()) }
+    var radarrKey: String
+        get() = prefs.getString("radarrKey", "") ?: ""
+        set(v) = prefs.edit { putString("radarrKey", v.trim()) }
+    var sabUrl: String
+        get() = prefs.getString("sabUrl", "") ?: ""
+        set(v) = prefs.edit { putString("sabUrl", v.trim()) }
+    var sabKey: String
+        get() = prefs.getString("sabKey", "") ?: ""
+        set(v) = prefs.edit { putString("sabKey", v.trim()) }
+
     var seerrUrl: String
         get() = prefs.getString("seerrUrl", "") ?: ""
         set(v) = prefs.edit { putString("seerrUrl", v.trim()) }

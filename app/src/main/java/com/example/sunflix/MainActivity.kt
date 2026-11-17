@@ -121,11 +121,13 @@ sealed interface Screen {
     data class Quiz(val id: String) : Screen
     data object Achievements : Screen
     data object Users : Screen
+    data class DiscoverPage(val target: com.example.sunflix.ui.DiscoverTarget) : Screen
 }
 
 enum class Tab(val label: String, val icon: String) {
     Home("Start", "🏠"),
     Search("Suche", "🔍"),
+    Discover("Entdecken", "🧭"),
     Ai("KI", "✨"),
     Tv("TV", "📺"),
     Downloads("Downloads", "⬇️"),
@@ -224,6 +226,10 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     )
                     Tab.Search -> SearchScreen(client, open, onBack = null)
                     Tab.Ai -> AiScreen(client, open)
+                    Tab.Discover -> com.example.sunflix.ui.DiscoverScreen(
+                        onOpenLibraryItem = { push(Screen.Detail(it)) },
+                        onNavigate = { push(Screen.DiscoverPage(it)) }
+                    )
                     Tab.Tv -> com.example.sunflix.ui.TvScreen(client)
                     Tab.Downloads -> com.example.sunflix.ui.DownloadsScreen()
                     Tab.Settings -> SettingsScreen(client, store, onLogout, onSwitchProfile = onSwitchProfile, onServerStatus = { push(Screen.ServerStatus) },
@@ -252,6 +258,14 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
                 Screen.Users -> com.example.sunflix.ui.UserAdminScreen(client, onBack = pop)
+                is Screen.DiscoverPage -> when (screen.target) {
+                    com.example.sunflix.ui.DiscoverTarget.Requests ->
+                        com.example.sunflix.ui.RequestsScreen(onOpenLibraryItem = { push(Screen.Detail(it)) }, onBack = pop)
+                    com.example.sunflix.ui.DiscoverTarget.Downloads -> com.example.sunflix.ui.SabScreen(onBack = pop)
+                    com.example.sunflix.ui.DiscoverTarget.Calendar -> com.example.sunflix.ui.CalendarScreen(onBack = pop)
+                    com.example.sunflix.ui.DiscoverTarget.Storage -> com.example.sunflix.ui.StorageScreen(onBack = pop)
+                    com.example.sunflix.ui.DiscoverTarget.Wishlist -> com.example.sunflix.ui.WishlistScreen(client, onBack = pop)
+                }
             }
         }
         // Schmale Reiterleiste (statt der hohen Material-Leiste)

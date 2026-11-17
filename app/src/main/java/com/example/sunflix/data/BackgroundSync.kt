@@ -42,6 +42,7 @@ class SunflixWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val client = SessionStore(ctx).client()
         runCatching { ContinueWidget.refresh(ctx, client) }
         if (client != null && Settings(ctx).notifyNew) runCatching { BackgroundSync.checkNewItems(ctx, client) }
+        if (Settings(ctx).notifyNew) runCatching { BackgroundSync.checkRequests(ctx) }
         if (Updater.dueForCheck(ctx)) runCatching { Updater.check(ctx)?.let { BackgroundSync.notifyUpdate(ctx, it) } }
         return Result.success()
     }
@@ -124,6 +125,31 @@ object BackgroundSync {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(9001, n)
+    }
+
+    /** Meldet, wenn eine Seerr-Anfrage verfügbar geworden ist. */
+    suspend fun checkRequests(context: Context) {
+        val seerr = SeerrClient.fromSettings(Settings(context)) ?: return
+        val prefs = context.getSharedPreferences("sunflix_notify", Context.MODE_PRIVATE)
+        val done = prefs.getStringSet("requests_available", null)
+        val requests = seerr.requests(30)
+        val availableNow = requests.filter { it.mediaStatus == 5 }.map { it.id.toString() }.toSet()
+        prefs.edit { putStringSet("requests_available", (done.orEmpty() + availableNow).toList().takeLast(300).toSet()) }
+        if (done == null || !canNotify(context)) return   // erster Lauf: nur merken
+        val fresh = seerr.withDetails(requests.filter { it.id.toString() in availableNow && it.id.toString() !in done })
+        if (fresh.isEmpty()) return
+        ensureChannel(context)
+        fresh.take(5).forEach { r ->
+            val title = r.details?.title ?: "Deine Anfrage"
+            val n = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_sunflix)
+                .setContentTitle("✓ $title ist jetzt verfügbar")
+                .setContentText("Angefragt von ${r.requestedBy} – tippen zum Ansehen")
+                .setContentIntent(ContinueWidget.openIntent(context, r.serverItemId, 200 + r.id % 100))
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(context).notify(70000 + r.id, n)
+        }
     }
 
     private fun canNotify(context: Context) =

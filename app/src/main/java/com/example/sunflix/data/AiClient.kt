@@ -276,6 +276,36 @@ class AiClient(private val apiKey: String, private val model: String) {
         }.also { if (it.isEmpty()) throw EmbyException("Die KI hat kein Quiz geliefert – bitte nochmal versuchen") }
     }
 
+    /** KI-Wunschliste: passende Titel, die in der Sammlung noch FEHLEN. (Titel, Jahr, Typ movie|tv, Grund) */
+    suspend fun wishlist(wish: String, owned: List<EmbyItem>): List<Triple<Pair<String, Int?>, String, String>> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            val system = """
+                Du bist Filmexperte. Der Nutzer beschreibt, was ihm in seiner Sammlung fehlt oder worauf er Lust hat.
+                Schlage bis zu 15 passende, bereits erschienene Filme oder Serien vor, die NICHT in seiner Sammlung sind.
+                Nutze bekannte Originaltitel oder übliche deutsche Titel, mit Erscheinungsjahr.
+                Antworte NUR mit JSON:
+                {"titel": [{"titel": "…", "jahr": 1984, "typ": "film" oder "serie", "grund": "sehr kurz, Deutsch"}]}
+            """.trimIndent()
+            val ownedList = owned.joinToString("\n") { "${it.name} (${it.year ?: "?"})" }
+            val body = JSONObject()
+                .put("model", model)
+                .put("temperature", 0.5)
+                .put(
+                    "messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(JSONObject().put("role", "user").put("content", "SAMMLUNG:\n$ownedList\n\nWUNSCH: $wish"))
+                )
+            val json = extractJson(post(body))
+            val arr = json.optJSONArray("titel") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val t = o.optString("titel").ifBlank { return@mapNotNull null }
+                val type = if (o.optString("typ").startsWith("s", ignoreCase = true)) "tv" else "movie"
+                Triple(t to o.optInt("jahr", 0).takeIf { it > 1800 }, type, o.optString("grund"))
+            }
+        }
+
     /** Kandidat für die mediathekweite Szenen-Suche (bei Serien mit vermuteter Staffel/Folge). */
     data class SceneCandidate(val catalogIndex: Int, val season: Int?, val episode: Int?)
 
