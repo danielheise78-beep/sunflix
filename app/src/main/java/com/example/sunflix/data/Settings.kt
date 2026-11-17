@@ -102,6 +102,18 @@ class Settings(context: Context) {
         get() = prefs.getInt("birthYear", 0)
         set(v) = prefs.edit { putInt("birthYear", v) }
 
+    var autoTrailer: Boolean
+        get() = prefs.getBoolean("autoTrailer", true)
+        set(v) = prefs.edit { putBoolean("autoTrailer", v) }
+
+    var startAnimation: Boolean
+        get() = prefs.getBoolean("startAnimation", true)
+        set(v) = prefs.edit { putBoolean("startAnimation", v) }
+
+    var startSound: Boolean
+        get() = prefs.getBoolean("startSound", true)
+        set(v) = prefs.edit { putBoolean("startSound", v) }
+
     var openRouterKey: String
         get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_KEY
         set(v) = prefs.edit { putString("openRouterKey", v.trim()) }

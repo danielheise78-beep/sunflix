@@ -211,6 +211,23 @@ class EmbyClient(
         )
     }
 
+    /** Trailer, die neben dem Film auf dem Server liegen. */
+    suspend fun localTrailers(itemId: String): List<EmbyItem> =
+        runCatching { parseItems(call("GET", "/Users/$userId/Items/$itemId/LocalTrailers")) }.getOrDefault(emptyList())
+
+    /** Gesehen / ungesehen markieren. */
+    suspend fun setPlayed(itemId: String, played: Boolean) {
+        call(if (played) "POST" else "DELETE", "/Users/$userId/PlayedItems/$itemId", if (played) JSONObject() else null)
+    }
+
+    /** Merkliste (Favoriten) */
+    suspend fun setFavorite(itemId: String, favorite: Boolean) {
+        call(if (favorite) "POST" else "DELETE", "/Users/$userId/FavoriteItems/$itemId", if (favorite) JSONObject() else null)
+    }
+
+    suspend fun favorites(): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Episode&SortBy=DateCreated&SortOrder=Descending&Fields=$FIELDS"))
+
     /** Nächste ungesehene Folge einer Serie. */
     suspend fun nextUp(seriesId: String): EmbyItem? =
         parseItems(call("GET", "/Shows/NextUp?SeriesId=$seriesId&UserId=$userId&Limit=1&Fields=$FIELDS")).firstOrNull()

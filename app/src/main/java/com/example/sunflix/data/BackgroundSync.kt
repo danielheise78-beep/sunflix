@@ -184,4 +184,6 @@ object BackgroundSync {
 /** Ziel, das beim Öffnen aus Widget/Benachrichtigung angezeigt werden soll. */
 object DeepLink {
     var itemId by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** Reiter aus einem App-Kurzbefehl (Search, Ai, Discover, Downloads) */
+    var tab by androidx.compose.runtime.mutableStateOf<String?>(null)
 }

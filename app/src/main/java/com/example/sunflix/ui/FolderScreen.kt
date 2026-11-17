@@ -1,5 +1,9 @@
 package com.example.sunflix.ui
 
+import kotlinx.coroutines.launch
+
+import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +87,17 @@ fun FolderScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                ItemGrid(list, client, onOpen)
+                val prefs = remember { context.getSharedPreferences("sunflix_views", android.content.Context.MODE_PRIVATE) }
+                var view by remember(folder.id) { mutableStateOf(prefs.getString(folder.id, "grid") ?: "grid") }
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ansicht:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("grid" to "▦ Raster", "list" to "☰ Liste", "wide" to "▭ Groß").forEach { (v, label) ->
+                        androidx.compose.material3.TextButton(onClick = { view = v; prefs.edit().putString(folder.id, v).apply() }) {
+                            Text(label, color = if (view == v) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                FolderContent(list, client, onOpen, view, showAlphabet = sortable && sort == SortOption.Name && !descending)
             }
         }
     }
@@ -149,6 +163,96 @@ fun ItemGrid(list: List<EmbyItem>, client: EmbyClient, onOpen: (EmbyItem) -> Uni
     ) {
         items(list, key = { it.id }) { item ->
             PosterCard(item, client, onClick = { onOpen(item) }, width = null, modifier = Modifier, wide = wide)
+        }
+    }
+}
+
+/** Inhalt in der gewählten Ansicht, mit A–Z-Schnellleiste bei alphabetischer Sortierung. */
+@Composable
+private fun FolderContent(list: List<EmbyItem>, client: EmbyClient, onOpen: (EmbyItem) -> Unit, view: String, showAlphabet: Boolean) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Erster Eintrag pro Anfangsbuchstabe (Zahlen/Sonderzeichen unter „#“)
+    val letters = remember(list) {
+        list.mapIndexed { i, it -> letterOf(it.name) to i }.distinctBy { it.first }
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        when (view) {
+            "list" -> androidx.compose.foundation.lazy.LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 36.dp, top = 8.dp, bottom = 16.dp)) {
+                androidx.compose.foundation.lazy.items(list, key = { it.id }) { item -> ListRow(item, client) { onOpen(item) } }
+            }
+            else -> {
+                val wideView = view == "wide"
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(if (wideView) 260.dp else if (list.count { it.isWide } > list.size / 2) 190.dp else 112.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = if (showAlphabet) 36.dp else 16.dp, top = 16.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(list, key = { it.id }) { item ->
+                        PosterCard(item, client, onClick = { onOpen(item) }, width = null, modifier = Modifier,
+                            wide = wideView || (list.count { it.isWide } > list.size / 2))
+                    }
+                }
+            }
+        }
+        if (showAlphabet && letters.size > 3) {
+            Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                letters.forEach { (letter, index) ->
+                    Text(
+                        letter,
+                        Modifier
+                            .clickable {
+                                scope.launch { if (view == "list") listState.scrollToItem(index) else gridState.scrollToItem(index) }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        color = SunYellow,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun letterOf(name: String): String {
+    val c = name.trim().removePrefix("Der ").removePrefix("Die ").removePrefix("Das ").removePrefix("The ")
+        .firstOrNull()?.uppercaseChar() ?: '#'
+    return when {
+        c in 'A'..'Z' -> c.toString()
+        c == 'Ä' -> "A"; c == 'Ö' -> "O"; c == 'Ü' -> "U"
+        else -> "#"
+    }
+}
+
+/** Kompakte Listenzeile mit kleinem Cover und Kurzbeschreibung. */
+@Composable
+private fun ListRow(item: EmbyItem, client: EmbyClient, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(vertical = 4.dp).fillMaxWidth().tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.width(60.dp)) { PosterCard(item, client, onClick = onClick, width = 60.dp, wide = false) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(item.year?.toString(), item.runtimeMinutes?.let { "$it Min." }, item.officialRating,
+                    item.communityRating?.let { "★ %.1f".format(java.util.Locale.GERMANY, it) }).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            item.overview?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
         }
     }
 }

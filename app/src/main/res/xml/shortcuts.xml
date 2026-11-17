@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="search" android:enabled="true"
+        android:icon="@drawable/ic_stat_sunflix"
+        android:shortcutShortLabel="@string/sc_search" android:shortcutLongLabel="@string/sc_search">
+        <intent android:action="com.example.sunflix.SHORTCUT"
+            android:targetPackage="com.example.sunflix" android:targetClass="com.example.sunflix.MainActivity">
+            <extra android:name="tab" android:value="Search" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="ai" android:enabled="true"
+        android:icon="@drawable/ic_stat_sunflix"
+        android:shortcutShortLabel="@string/sc_ai" android:shortcutLongLabel="@string/sc_ai">
+        <intent android:action="com.example.sunflix.SHORTCUT"
+            android:targetPackage="com.example.sunflix" android:targetClass="com.example.sunflix.MainActivity">
+            <extra android:name="tab" android:value="Ai" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="discover" android:enabled="true"
+        android:icon="@drawable/ic_stat_sunflix"
+        android:shortcutShortLabel="@string/sc_discover" android:shortcutLongLabel="@string/sc_discover">
+        <intent android:action="com.example.sunflix.SHORTCUT"
+            android:targetPackage="com.example.sunflix" android:targetClass="com.example.sunflix.MainActivity">
+            <extra android:name="tab" android:value="Discover" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="downloads" android:enabled="true"
+        android:icon="@drawable/ic_stat_sunflix"
+        android:shortcutShortLabel="@string/sc_downloads" android:shortcutLongLabel="@string/sc_downloads">
+        <intent android:action="com.example.sunflix.SHORTCUT"
+            android:targetPackage="com.example.sunflix" android:targetClass="com.example.sunflix.MainActivity">
+            <extra android:name="tab" android:value="Downloads" />
+        </intent>
+    </shortcut>
+</shortcuts>

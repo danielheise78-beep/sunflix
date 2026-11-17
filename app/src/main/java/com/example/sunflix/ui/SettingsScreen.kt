@@ -97,6 +97,20 @@ fun SettingsScreen(
                 OutlinedButton(onClick = onLayout) { Text("Layout anpassen") }
             }
 
+            Card("✨ Optik") {
+                var trailer by remember { mutableStateOf(settings.autoTrailer) }
+                Choice("Trailer stumm im Hintergrund der Detailseite", trailer) { trailer = !trailer; settings.autoTrailer = trailer }
+                var anim by remember { mutableStateOf(settings.startAnimation) }
+                Choice("Start-Animation", anim) { anim = !anim; settings.startAnimation = anim }
+                var sound by remember { mutableStateOf(settings.startSound) }
+                Choice("Klang beim Start", sound) { sound = !sound; settings.startSound = sound }
+                Text(
+                    "Tipp: Lange auf ein Cover drücken öffnet das Schnellmenü. Langes Drücken auf das App-Symbol zeigt Kurzbefehle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Card("🔔 Benachrichtigungen & Widget") {
                 var notify by remember { mutableStateOf(settings.notifyNew) }
                 Choice("Bei neuen Filmen und Folgen benachrichtigen", notify) {

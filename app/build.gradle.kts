@@ -81,6 +81,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     // Hintergrund: neue Filme melden, Widget aktualisieren
     implementation(libs.androidx.work.runtime.ktx)
+    // Farben aus dem Cover für die Detailseite
+    implementation(libs.androidx.palette.ktx)
     // Normale Wiedergabe (direkt oder HLS-Transcoding vom Emby-Server)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)

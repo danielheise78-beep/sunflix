@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">Sunflix</string>
     <string name="widget_description">Weiterschauen und Neues aus deiner Sunflix-Sammlung</string>
+    <string name="sc_search">Suchen</string>
+    <string name="sc_ai">KI fragen</string>
+    <string name="sc_discover">Entdecken &amp; Anfragen</string>
+    <string name="sc_downloads">Downloads</string>
 </resources>

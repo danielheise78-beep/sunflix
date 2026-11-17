@@ -62,7 +62,17 @@ fun DetailScreen(
     val state by rememberLoad(itemId, refresh) { client.itemWithPeople(itemId) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = state.valueOrNull?.name ?: "", onBack = onBack)
-        LoadView(state) { item -> DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages) }
+        LoadView(state) { item ->
+            // Farbstimmung des Covers übernehmen
+            val tint = rememberCoverColor(item.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
+            CoverTinted(tint) {
+                Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf((tint ?: Color.Transparent).copy(alpha = 0.22f), Color.Transparent))
+                )) {
+                    DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages)
+                }
+            }
+        }
     }
 }
 
@@ -88,6 +98,8 @@ private fun DetailContent(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            // Stummer Trailer, falls vorhanden
+            TrailerBackdrop(client, item, Modifier.fillMaxSize())
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 200f)

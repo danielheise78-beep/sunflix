@@ -38,6 +38,7 @@ data class EmbyItem(
     /** Gespeicherte Position (Weiterschauen) */
     val resumeMs: Long = 0L,
     val played: Boolean = false,
+    val favorite: Boolean = false,
     val thumbTag: String? = null,
     /** Erscheinungsdatum (yyyy-MM-dd) */
     val premiereDate: String? = null,
@@ -161,6 +162,7 @@ data class EmbyItem(
             logoTag = o.optJSONObject("ImageTags")?.str("Logo"),
             resumeMs = o.optJSONObject("UserData")?.optLong("PlaybackPositionTicks")?.div(10_000) ?: 0L,
             played = o.optJSONObject("UserData")?.optBoolean("Played") ?: false,
+            favorite = o.optJSONObject("UserData")?.optBoolean("IsFavorite") ?: false,
             people = o.optJSONArray("People")?.let { a ->
                 (0 until a.length()).mapNotNull { i ->
                     val p = a.optJSONObject(i) ?: return@mapNotNull null

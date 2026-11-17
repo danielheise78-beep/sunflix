@@ -66,6 +66,13 @@ fun HomeScreen(
                             e.id == layout.HERO -> HeroBanner(client, onOpen)
                             e.id == layout.ANNIVERSARY -> AnniversaryRow(client, onOpen)
                             e.id == layout.BIRTH_YEAR -> BirthYearRow(client, onOpen)
+                            e.id == layout.FAVORITES -> {
+                                val favs by rememberLoad(client, refresh) { client.favorites() }
+                                favs.valueOrNull?.takeIf { it.isNotEmpty() }?.let {
+                                    SectionTitle("⭐ Meine Liste")
+                                    PosterRow(it, client, onOpen)
+                                }
+                            }
                             e.id == layout.LIBRARIES -> {
                                 SectionTitle("Meine Medien")
                                 PosterRow(sortedLibs, client, onOpen)

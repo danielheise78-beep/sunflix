@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,11 +69,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_OPEN_ITEM)?.let { com.example.sunflix.data.DeepLink.itemId = it }
+        intent.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent?.getStringExtra(EXTRA_OPEN_ITEM)?.let { com.example.sunflix.data.DeepLink.itemId = it }
+        intent?.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
+        val showSplash = savedInstanceState == null && com.example.sunflix.data.Settings(this).startAnimation
         // Hintergrund-Job für neue Filme + Widget
         com.example.sunflix.data.BackgroundSync.schedule(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 && com.example.sunflix.data.Settings(this).notifyNew &&
@@ -91,6 +98,9 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize()) {
                         SunflixApp(store)
+                        // Start-Animation mit Klang
+                        var splash by remember { mutableStateOf(showSplash) }
+                        if (splash) com.example.sunflix.ui.SplashOverlay { splash = false }
                         // Effekt des Skins: Schnee, Feuerwerk oder Kino-Vorhang (lassen Berührungen durch)
                         if (!com.example.sunflix.data.KidsMode.active) com.example.sunflix.ui.SkinEffect(SkinState.current)
                     }
@@ -216,14 +226,34 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         }
     }
 
+    // App-Kurzbefehl: passenden Reiter öffnen
+    val shortcutTab = com.example.sunflix.data.DeepLink.tab
+    androidx.compose.runtime.LaunchedEffect(shortcutTab) {
+        if (shortcutTab != null) {
+            Tab.entries.firstOrNull { it.name == shortcutTab }?.takeIf { it in visibleTabs }?.let { tab = it }
+            com.example.sunflix.data.DeepLink.tab = null
+        }
+    }
+
     BackHandler(enabled = stack.size > 1 || tab != visibleTabs.first()) {
         if (stack.size > 1) pop() else tab = visibleTabs.first()
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val screen = stack.last()) {
-                Screen.Root -> when (tab) {
+    // Tablet / Fernseher: Reiter als Seitenleiste links
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val isTv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    val sideRail = isTv || config.screenWidthDp >= 840
+
+    val screens: @Composable (Modifier) -> Unit = { mod -> Box(mod) {
+        // Fließende Übergänge zwischen den Bildschirmen
+        androidx.compose.animation.AnimatedContent(
+            targetState = Triple(tab, stack.size, stack.last()),
+            transitionSpec = { screenTransition(initialState.first == targetState.first, targetState.second >= initialState.second) },
+            label = "screen",
+        ) { (tabNow, _, screen) ->
+            when (screen) {
+                Screen.Root -> when (tabNow) {
                     Tab.Home -> HomeScreen(
                         client, open, onSwitchProfile = onSwitchProfile, profileName = store.userName,
                         onAchievements = { push(Screen.Achievements) }
@@ -286,6 +316,19 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 }
             }
         }
+    } }
+
+    val tabClick: (Tab) -> Unit = { t ->
+        // Erneutes Tippen auf den aktiven Reiter springt an dessen Anfang
+        if (tab == t) stacks.getValue(t).let { s -> while (s.size > 1) s.removeAt(s.lastIndex) }
+        tab = t
+    }
+
+    if (sideRail) Row(Modifier.fillMaxSize()) {
+        SideRail(visibleTabs, tab, tabClick)
+        screens(Modifier.weight(1f).fillMaxHeight())
+    } else Column(Modifier.fillMaxSize()) {
+        screens(Modifier.weight(1f).fillMaxWidth())
         // Schmale Reiterleiste (statt der hohen Material-Leiste)
         Row(
             Modifier
@@ -301,11 +344,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         .weight(1f)
                         .fillMaxHeight()
                         .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .clickable {
-                            // Erneutes Tippen auf den aktiven Reiter springt an dessen Anfang
-                            if (selected) stacks.getValue(t).let { s -> while (s.size > 1) s.removeAt(s.lastIndex) }
-                            tab = t
-                        },
+                        .clickable { tabClick(t) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -318,6 +357,51 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Übergang: vorwärts gleitet die neue Seite herein und wächst leicht („fliegt“), zurück umgekehrt. */
+private fun screenTransition(sameTab: Boolean, forward: Boolean): androidx.compose.animation.ContentTransform {
+    val a = androidx.compose.animation.core.tween<Float>(320)
+    if (!sameTab) return androidx.compose.animation.fadeIn(a) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
+    return if (forward) {
+        (androidx.compose.animation.fadeIn(a) + androidx.compose.animation.scaleIn(a, initialScale = 0.92f) +
+            androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(320)) { it / 6 }) togetherWith
+            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
+    } else {
+        (androidx.compose.animation.fadeIn(a) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(320)) { -it / 6 }) togetherWith
+            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) + androidx.compose.animation.scaleOut(a, targetScale = 0.94f))
+    }
+}
+
+/** Schmale Seitenleiste für Tablet und Fernseher. */
+@Composable
+private fun SideRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit) {
+    Column(
+        Modifier.fillMaxHeight().width(84.dp).background(NightSurface).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("☀", fontSize = 26.sp, color = SunYellow)
+        Spacer(Modifier.height(10.dp))
+        tabs.forEach { t ->
+            val selected = t == current
+            Column(
+                Modifier
+                    .width(72.dp)
+                    .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .clickable { onClick(t) }
+                    .background(if (selected) SunYellow.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent,
+                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(t.icon, fontSize = if (selected) 22.sp else 20.sp)
+                Text(t.label, fontSize = 10.sp, maxLines = 1,
+                    color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
     }

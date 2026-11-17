@@ -84,6 +84,7 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
                         id == AppLayout.RESUME -> "▶ Weiterschauen"
                         id == AppLayout.ANNIVERSARY -> "🎂 Heute vor … Jahren"
                         id == AppLayout.BIRTH_YEAR -> "🍼 Dein Jahrgang im Kino"
+                        id == AppLayout.FAVORITES -> "⭐ Meine Liste"
                         id == AppLayout.LIBRARIES -> "📚 Meine Medien"
                         id.startsWith(AppLayout.LATEST_PREFIX) ->
                             "🆕 Neu in " + (libs.firstOrNull { it.id == id.removePrefix(AppLayout.LATEST_PREFIX) }?.name ?: "?")

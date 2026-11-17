@@ -8,6 +8,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import com.example.sunflix.ui.theme.Night
 import com.example.sunflix.ui.theme.SunOrange
 import com.example.sunflix.ui.theme.SunYellow
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
 
 // ---------- Laden von Daten ----------
 
@@ -180,6 +182,7 @@ fun SectionTitle(text: String) {
 
 // ---------- Cover ----------
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     item: EmbyItem,
@@ -193,7 +196,12 @@ fun PosterCard(
     subtitle: String? = item.subtitle,
 ) {
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
-    Column(sized.tvFocus().clickable(onClick = onClick)) {
+    var menu by remember { mutableStateOf(false) }
+    Column(
+        sized.tvFocus().combinedClickable(onClick = onClick, onLongClick = { menu = true })
+    ) {
+        // Schnellmenü per langem Druck
+        QuickMenu(item, client, expanded = menu, onDismiss = { menu = false }, onOpen = onClick)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -309,4 +317,46 @@ fun PosterRow(
         }
     }
     Spacer(Modifier.height(4.dp))
+}
+
+/** Schnellmenü für Cover: Abspielen, gesehen, Merkliste, Herunterladen, Details. */
+@Composable
+fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
+    if (!expanded) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
+    androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+        Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, maxLines = 1)
+        if (!item.isFolder) androidx.compose.material3.DropdownMenuItem(
+            text = { Text("▶ Abspielen") },
+            onClick = { onDismiss(); com.example.sunflix.player.Playback.play(context, client, item, if (item.resumeMs > 60_000) item.resumeMs else 0L) }
+        )
+        androidx.compose.material3.DropdownMenuItem(
+            text = { Text(if (item.favorite) "★ Von meiner Liste entfernen" else "☆ Auf meine Liste") },
+            onClick = {
+                onDismiss()
+                scope.launch { runCatching { client.setFavorite(item.id, !item.favorite) }
+                    .onSuccess { toast(if (item.favorite) "Von der Liste entfernt" else "Auf deiner Liste") } }
+            }
+        )
+        if (item.type != "CollectionFolder" && item.type != "UserView") androidx.compose.material3.DropdownMenuItem(
+            text = { Text(if (item.played) "○ Als ungesehen markieren" else "✓ Als gesehen markieren") },
+            onClick = {
+                onDismiss()
+                scope.launch { runCatching { client.setPlayed(item.id, !item.played) }.onSuccess { toast("Gespeichert") } }
+            }
+        )
+        if (!item.isFolder && !item.isDiscFolder) androidx.compose.material3.DropdownMenuItem(
+            text = { Text("⬇ Herunterladen") },
+            onClick = {
+                onDismiss()
+                scope.launch {
+                    runCatching { com.example.sunflix.data.Downloads.start(context, client, item, compact = false) }
+                        .onSuccess { toast("Download gestartet") }.onFailure { toast("Fehler: ${it.message}") }
+                }
+            }
+        )
+        androidx.compose.material3.DropdownMenuItem(text = { Text("ℹ Details") }, onClick = { onDismiss(); onOpen() })
+    }
 }
