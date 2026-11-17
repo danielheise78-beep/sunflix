@@ -12,6 +12,8 @@ class Configuration {
     var uiMode: Int = UI_MODE_TYPE_NORMAL or UI_MODE_NIGHT_YES
     var screenWidthDp: Int = 1600
     var screenHeightDp: Int = 900
+    var smallestScreenWidthDp: Int = 900
+    var densityDpi: Int = 160
     var orientation: Int = ORIENTATION_LANDSCAPE
     var fontScale: Float = 1f
 }
