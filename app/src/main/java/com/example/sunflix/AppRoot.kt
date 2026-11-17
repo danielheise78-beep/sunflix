@@ -55,6 +55,7 @@ import com.example.sunflix.ui.theme.SkinState
 
 /** Bildschirme innerhalb eines Reiters. */
 sealed interface Screen {
+    data object Wrapped : Screen
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
     data class Detail(val id: String) : Screen
@@ -193,7 +194,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 Screen.Root -> when (tabNow) {
                     Tab.Home -> HomeScreen(
                         client, open, onSwitchProfile = onSwitchProfile, profileName = store.userName,
-                        onAchievements = { push(Screen.Achievements) }
+                        onAchievements = { push(Screen.Achievements) },
+                        onWrapped = { push(Screen.Wrapped) }
                     )
                     Tab.Search -> SearchScreen(client, open, onBack = null)
                     Tab.Ai -> AiScreen(client, open)
@@ -211,6 +213,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                             push(
                                 when (tool) {
                                     "collections" -> Screen.Collections
+                                    "wrapped" -> Screen.Wrapped
                                     "cleanup" -> Screen.Cleanup
                                     else -> Screen.ServerTools
                                 }
@@ -238,6 +241,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 Screen.Layout -> com.example.sunflix.ui.LayoutScreen(client, onBack = pop)
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
+                Screen.Wrapped -> com.example.sunflix.ui.WrappedScreen(client, onBack = pop)
                 Screen.Users -> com.example.sunflix.ui.UserAdminScreen(client, onBack = pop)
                 is Screen.Images -> com.example.sunflix.ui.ImagePickerScreen(client, screen.id, screen.type, onBack = pop)
                 Screen.Collections -> com.example.sunflix.ui.CollectionsScreen(client, onBack = pop)

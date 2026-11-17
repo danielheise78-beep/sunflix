@@ -350,6 +350,18 @@ class AiClient(private val apiKey: String, private val model: String) {
         extractJson(post(body))
     }
 
+    /** Jahresrückblick: witzige „Film-Persönlichkeit“ (Titel, 2–3 Sätze). */
+    suspend fun wrappedPersona(summary: String): Pair<String, String> {
+        val o = askJson(
+            "Du bist ein witziger, warmherziger Moderator eines Jahresrückblicks wie Spotify Wrapped, für eine Film-App. " +
+                "Gib der Person anhand ihrer Sehgewohnheiten eine originelle Film-Persönlichkeit. Antworte auf Deutsch als JSON: " +
+                "{\"titel\": \"Der/Die … (max. 6 Wörter)\", \"text\": \"2–3 kurze, liebevoll-freche Sätze, die konkrete Zahlen aufgreifen\"}",
+            summary,
+            temperature = 0.9
+        )
+        return o.optString("titel") to o.optString("text")
+    }
+
     /** KI-Kapitel: 8–15 benannte Kapitel aus den Untertiteln. (Startzeit ms, Titel) */
     suspend fun chapters(title: String, transcript: String): List<Pair<Long, String>> {
         val json = askJson(

@@ -69,6 +69,7 @@ fun SettingsScreen(
             if (com.example.sunflix.data.KidsMode.active) return@Column
 
             Card("🧰 Werkzeuge") {
+                OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
                 OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
                 OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
                 OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }

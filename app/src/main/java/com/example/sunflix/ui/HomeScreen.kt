@@ -24,6 +24,7 @@ fun HomeScreen(
     onSwitchProfile: (() -> Unit)? = null,
     profileName: String = "",
     onAchievements: (() -> Unit)? = null,
+    onWrapped: (() -> Unit)? = null,
 ) {
     val refresh = rememberResumeCounter()
     val libraries by rememberLoad(client) { client.libraries() }
@@ -49,6 +50,7 @@ fun HomeScreen(
                 }
                 is Load.Ok -> {
                     onAchievements?.let { com.example.sunflix.ui.NewBadgeHint(client, it) }
+                    onWrapped?.let { WrappedTeaser(it) }
                     // Reihenfolge und Sichtbarkeit aus „Layout & Skalierung“
                     val entries = layout.merge(layout.home, layout.homeIds(libs.value)).filter { it.visible }
                     val libOrder = entries.mapNotNull { e ->
