@@ -306,6 +306,36 @@ class AiClient(private val apiKey: String, private val model: String) {
             }
         }
 
+    /** KI-Sammlungen: sinnvolle Sammlungen aus der eigenen Mediathek (Name, Beschreibung, Titel in Reihenfolge). */
+    suspend fun planCollections(catalog: List<EmbyItem>): List<Triple<String, String, List<EmbyItem>>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        val system = """
+            Du bist Kurator einer privaten Filmsammlung (Nr|Titel (Jahr)|Typ|Genres|…).
+            Schlage 6 bis 12 sinnvolle Sammlungen vor: Filmreihen in richtiger Reihenfolge (z. B. „Marvel in Story-Reihenfolge“,
+            „Harry Potter“), Studios („Alle Pixar-Filme“), Anlässe („Weihnachtsfilme“, „Halloween“), Regisseure oder Themen.
+            Jede Sammlung braucht mindestens 3 Titel AUS DER LISTE, in sinnvoller Reihenfolge.
+            Antworte NUR mit JSON:
+            {"sammlungen": [{"name": "…", "beschreibung": "ein kurzer Satz", "nr": [Nummern in Reihenfolge]}]}
+        """.trimIndent()
+        val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.4)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "MEDIATHEK:\n$listing"))
+            )
+        val json = extractJson(post(body))
+        val arr = json.optJSONArray("sammlungen") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val items = o.optJSONArray("nr")?.let { a -> (0 until a.length()).mapNotNull { catalog.getOrNull(a.optInt(it, -1)) } }
+                ?.distinctBy { it.id } ?: emptyList()
+            if (items.size < 3) null else Triple(o.optString("name"), o.optString("beschreibung"), items)
+        }
+    }
+
     /** Kandidat für die mediathekweite Szenen-Suche (bei Serien mit vermuteter Staffel/Folge). */
     data class SceneCandidate(val catalogIndex: Int, val season: Int?, val episode: Int?)
 

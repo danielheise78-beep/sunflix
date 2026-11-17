@@ -51,6 +51,7 @@ fun SettingsScreen(
     onSwitchProfile: () -> Unit = {},
     onAchievements: () -> Unit = {},
     onUsers: () -> Unit = {},
+    onAdminTool: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
@@ -71,6 +72,9 @@ fun SettingsScreen(
                 OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
                 OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
                 OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
+                OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
+                OutlinedButton(onClick = { onAdminTool("collections") }, modifier = Modifier.fillMaxWidth()) { Text("🗂 KI-Sammlungen") }
+                OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
                 OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
                 OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
             }

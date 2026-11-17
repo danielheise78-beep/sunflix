@@ -121,6 +121,10 @@ sealed interface Screen {
     data class Quiz(val id: String) : Screen
     data object Achievements : Screen
     data object Users : Screen
+    data class Images(val id: String, val type: String) : Screen
+    data object Collections : Screen
+    data object Cleanup : Screen
+    data object ServerTools : Screen
     data class DiscoverPage(val target: com.example.sunflix.ui.DiscoverTarget) : Screen
 }
 
@@ -235,7 +239,16 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     Tab.Settings -> SettingsScreen(client, store, onLogout, onSwitchProfile = onSwitchProfile, onServerStatus = { push(Screen.ServerStatus) },
                         onGapFinder = { push(Screen.GapFinder) }, onDoctor = { push(Screen.Doctor) },
                         onLayout = { push(Screen.Layout) }, onAchievements = { push(Screen.Achievements) },
-                        onUsers = { push(Screen.Users) })
+                        onUsers = { push(Screen.Users) },
+                        onAdminTool = { tool ->
+                            push(
+                                when (tool) {
+                                    "collections" -> Screen.Collections
+                                    "cleanup" -> Screen.Cleanup
+                                    else -> Screen.ServerTools
+                                }
+                            )
+                        })
                 }
                 is Screen.Folder -> FolderScreen(client, screen, open, onBack = pop)
                 is Screen.Detail -> DetailScreen(
@@ -246,7 +259,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     },
                     onSceneSearch = { item -> push(Screen.Scene(item.id)) },
                     onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) },
-                    onQuiz = { item -> push(Screen.Quiz(item.id)) }
+                    onQuiz = { item -> push(Screen.Quiz(item.id)) },
+                    onImages = { item, type -> push(Screen.Images(item.id, type)) }
                 )
                 is Screen.Ai -> AiScreen(client, open, initialQuery = screen.query, onBack = pop)
                 is Screen.Scene -> SceneSearchScreen(client, screen.id, onBack = pop)
@@ -258,6 +272,10 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
                 Screen.Users -> com.example.sunflix.ui.UserAdminScreen(client, onBack = pop)
+                is Screen.Images -> com.example.sunflix.ui.ImagePickerScreen(client, screen.id, screen.type, onBack = pop)
+                Screen.Collections -> com.example.sunflix.ui.CollectionsScreen(client, onBack = pop)
+                Screen.Cleanup -> com.example.sunflix.ui.CleanupScreen(client, onBack = pop)
+                Screen.ServerTools -> com.example.sunflix.ui.ServerToolsScreen(client, onBack = pop)
                 is Screen.DiscoverPage -> when (screen.target) {
                     com.example.sunflix.ui.DiscoverTarget.Requests ->
                         com.example.sunflix.ui.RequestsScreen(onOpenLibraryItem = { push(Screen.Detail(it)) }, onBack = pop)

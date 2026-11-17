@@ -122,6 +122,8 @@ class EmbyClient(
 
     /** Rohe GET-Anfrage (für Auswertungen wie den Mediathek-Doktor). */
     suspend fun rawGet(path: String): String = call("GET", path)
+    suspend fun rawPost(path: String, body: JSONObject = JSONObject()): String = call("POST", path, body)
+    suspend fun rawDelete(path: String): String = call("DELETE", path)
 
     /** Metadaten und Bilder eines Titels neu einlesen lassen (Administrator). */
     suspend fun refreshMetadata(itemId: String) {

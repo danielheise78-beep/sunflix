@@ -1,6 +1,10 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
@@ -52,12 +56,13 @@ fun DetailScreen(
     onSceneSearch: ((EmbyItem) -> Unit)? = null,
     onPerson: ((com.example.sunflix.data.Person) -> Unit)? = null,
     onQuiz: ((EmbyItem) -> Unit)? = null,
+    onImages: ((EmbyItem, String) -> Unit)? = null,
 ) {
     val refresh = rememberResumeCounter()
     val state by rememberLoad(itemId, refresh) { client.itemWithPeople(itemId) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = state.valueOrNull?.name ?: "", onBack = onBack)
-        LoadView(state) { item -> DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz) }
+        LoadView(state) { item -> DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages) }
     }
 }
 
@@ -69,6 +74,7 @@ private fun DetailContent(
     onSceneSearch: ((EmbyItem) -> Unit)?,
     onPerson: ((com.example.sunflix.data.Person) -> Unit)?,
     onQuiz: ((EmbyItem) -> Unit)?,
+    onImages: ((EmbyItem, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -136,6 +142,20 @@ private fun DetailContent(
             }
 
             DownloadSection(client, item)
+
+            // Verwaltung (Administrator)
+            var editing by remember { mutableStateOf(false) }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { editing = true }) { Text("✏️ Bearbeiten") }
+                if (onImages != null) {
+                    TextButton(onClick = { onImages(item, "Primary") }) { Text("🖼 Cover") }
+                    TextButton(onClick = { onImages(item, "Backdrop") }) { Text("🖼 Hintergrund") }
+                }
+            }
+            if (editing) EditMetadataDialog(client, item.id) { saved ->
+                editing = false
+                if (saved) android.widget.Toast.makeText(context, "✓ Gespeichert", android.widget.Toast.LENGTH_SHORT).show()
+            }
 
             if (!item.isIso && !item.isDiscFolder) SubtitleTranslateRow(client, item)
 
