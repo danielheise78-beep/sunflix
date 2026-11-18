@@ -177,9 +177,9 @@ fun SettingsScreen(
                 )
                 var from by remember { mutableStateOf(settings.pathFrom) }
                 var to by remember { mutableStateOf(settings.pathTo) }
-                androidx.compose.material3.OutlinedTextField(from, { from = it; settings.pathFrom = it },
+                SunflixTextField(from, { from = it; settings.pathFrom = it },
                     label = { Text("Pfad auf dem Server, z. B. /mnt/media") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                androidx.compose.material3.OutlinedTextField(to, { to = it; settings.pathTo = it },
+                SunflixTextField(to, { to = it; settings.pathTo = it },
                     label = { Text("Pfad unter Windows, z. B. \\\\NAS\\media oder Z:\\") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
 
@@ -237,7 +237,7 @@ fun SettingsScreen(
             if (isAdmin) Card("Seerr (Anfragen)") {
                 var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
                 var seerrKey by remember { mutableStateOf(settings.seerrKey) }
-                OutlinedTextField(
+                SunflixTextField(
                     value = seerrUrl,
                     onValueChange = { seerrUrl = it; settings.seerrUrl = it },
                     label = { Text("Seerr-Adresse") },
@@ -246,7 +246,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                SunflixTextField(
                     value = seerrKey,
                     onValueChange = { seerrKey = it; settings.seerrKey = it },
                     label = { Text("API-Schlüssel") },
@@ -280,7 +280,7 @@ fun SettingsScreen(
                 var audd by remember { mutableStateOf(settings.auddKey) }
                 var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
                 if (isAdmin) {
-                OutlinedTextField(
+                SunflixTextField(
                     value = audd, onValueChange = { audd = it; settings.auddKey = it },
                     label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
@@ -289,7 +289,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 }
-                OutlinedTextField(
+                SunflixTextField(
                     value = birth,
                     onValueChange = { v -> birth = v.filter { it.isDigit() }.take(4); settings.birthYear = birth.toIntOrNull() ?: 0 },
                     label = { Text("Dein Geburtsjahr") }, singleLine = true,
@@ -307,7 +307,7 @@ fun SettingsScreen(
                 if (provider == "anthropic") {
                     var key by remember { mutableStateOf(settings.anthropicKey) }
                     var model by remember { mutableStateOf(settings.anthropicModel) }
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = key, onValueChange = { key = it; settings.anthropicKey = it },
                         label = { Text("Claude-API-Schlüssel (sk-ant-…)") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -315,7 +315,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = model, onValueChange = { model = it; settings.anthropicModel = it },
                         label = { Text("Modell") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
@@ -334,7 +334,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = aiKey,
                         onValueChange = { aiKey = it; settings.openRouterKey = it },
                         label = { Text("OpenRouter-Schlüssel") },
@@ -344,7 +344,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = aiModel,
                         onValueChange = { aiModel = it; settings.aiModel = it },
                         label = { Text("Modell") },
@@ -493,7 +493,7 @@ private fun KidsCard(settings: Settings) {
             }
             Choice("Auch Titel ohne Altersfreigabe zeigen", showUnrated) { showUnrated = !showUnrated }
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            SunflixTextField(
                 value = pin,
                 onValueChange = { v -> pin = v.filter { it.isDigit() }.take(4) },
                 label = { Text("PIN (4 Ziffern)") },
@@ -522,7 +522,7 @@ private fun KidsCard(settings: Settings) {
             title = { Text("PIN eingeben") },
             text = {
                 Column {
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = pinInput,
                         onValueChange = { v -> pinInput = v.filter { it.isDigit() }.take(4) },
                         singleLine = true,
@@ -560,12 +560,12 @@ private fun ServiceFields(
     var key by remember { mutableStateOf(initialKey) }
     Spacer(Modifier.height(8.dp))
     Text(name, fontWeight = FontWeight.SemiBold)
-    OutlinedTextField(
+    SunflixTextField(
         value = url, onValueChange = { url = it; onUrl(it) },
         label = { Text("Adresse") }, placeholder = { Text(placeholder) }, singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
-    OutlinedTextField(
+    SunflixTextField(
         value = key, onValueChange = { key = it; onKey(it) },
         label = { Text("API-Schlüssel") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
@@ -621,12 +621,12 @@ private fun SeerrUserCard(settings: Settings, store: SessionStore) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        OutlinedTextField(
+        SunflixTextField(
             value = url, onValueChange = { url = it; settings.seerrUrl = it },
             label = { Text("Seerr-Adresse") }, placeholder = { Text("http://192.168.1.10:5055") },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
-        if (!loggedIn) OutlinedTextField(
+        if (!loggedIn) SunflixTextField(
             value = password, onValueChange = { password = it },
             label = { Text("Dein Passwort (wie bei ${store.userName ?: "Emby"})") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
@@ -667,19 +667,19 @@ private fun ConnectionCard(client: EmbyClient) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        OutlinedTextField(
+        SunflixTextField(
             value = ext, onValueChange = { ext = it; sa.setExternalUrl(context, client.baseUrl, it) },
             label = { Text("Adresse für unterwegs (z. B. https://emby.meinedomain.de)") }, singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         Text("Zu Hause nimmt Sunflix automatisch die lokale Adresse, sonst diese.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
+        SunflixTextField(
             value = mac, onValueChange = { mac = it; sa.setMac(context, client.baseUrl, it) },
             label = { Text("MAC-Adresse des Servers für Wake-on-LAN (optional)") }, placeholder = { Text("AA:BB:CC:DD:EE:FF") },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
-        if (mac.isNotBlank()) OutlinedTextField(
+        if (mac.isNotBlank()) SunflixTextField(
             value = bc, onValueChange = { bc = it; sa.setBroadcast(context, client.baseUrl, it) },
             label = { Text("Broadcast-Adresse (optional, z. B. 192.168.1.255)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
         )

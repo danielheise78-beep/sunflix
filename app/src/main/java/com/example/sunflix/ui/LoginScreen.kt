@@ -75,7 +75,7 @@ fun LoginScreen(store: SessionStore, onCancel: (() -> Unit)? = null, onLoggedIn:
         Spacer(Modifier.height(28.dp))
 
         val fieldMod = Modifier.fillMaxWidth().widthIn(max = 480.dp)
-        OutlinedTextField(
+        SunflixTextField(
             value = server, onValueChange = { server = it },
             label = { Text("Server-Adresse") },
             placeholder = { Text("http://192.168.1.10:8096") },
@@ -84,12 +84,12 @@ fun LoginScreen(store: SessionStore, onCancel: (() -> Unit)? = null, onLoggedIn:
             modifier = fieldMod
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        SunflixTextField(
             value = user, onValueChange = { user = it },
             label = { Text("Benutzer") }, singleLine = true, modifier = fieldMod
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        SunflixTextField(
             value = password, onValueChange = { password = it },
             label = { Text("Passwort") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),

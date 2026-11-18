@@ -146,7 +146,7 @@ fun AiScreen(
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            SunflixTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text(if (sceneMode) "Welche Szene suchst du?" else "Worauf hast du Lust?") },

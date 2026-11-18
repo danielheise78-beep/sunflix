@@ -45,6 +45,15 @@ fun HomeScreen(
                 Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
             }
         }
+        // Hinweis, wenn gar keine Cover laden (zur Fehlersuche)
+        com.example.sunflix.ui.ImageDiag.lastError?.takeIf { com.example.sunflix.ui.ImageDiag.loaded == 0 }?.let { err ->
+            Text(
+                "⚠ Cover können nicht geladen werden:\n$err",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             when (val libs = libraries) {
                 is Load.Loading, is Load.Err -> {

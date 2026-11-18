@@ -396,7 +396,7 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = wish, onValueChange = { wish = it }, singleLine = true,
+                SunflixTextField(value = wish, onValueChange = { wish = it }, singleLine = true,
                     placeholder = { Text("z. B. die besten Horrorfilme der 80er") }, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { ask() }, enabled = !busy) { Text("Los") }

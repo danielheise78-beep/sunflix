@@ -152,7 +152,7 @@ fun ProfilePickerScreen(
             title = { Text("Passwort für ${u.name}") },
             text = {
                 Column {
-                    OutlinedTextField(
+                    SunflixTextField(
                         value = password,
                         onValueChange = { password = it },
                         singleLine = true,

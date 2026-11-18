@@ -100,11 +100,11 @@ fun EditMetadataDialog(client: EmbyClient, itemId: String, onDone: (Boolean) -> 
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 if (name == null) CircularProgressIndicator() else {
-                    OutlinedTextField(value = name ?: "", onValueChange = { name = it }, label = { Text("Titel") }, singleLine = true)
-                    OutlinedTextField(value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) }, label = { Text("Jahr") },
+                    SunflixTextField(value = name ?: "", onValueChange = { name = it }, label = { Text("Titel") }, singleLine = true)
+                    SunflixTextField(value = year, onValueChange = { year = it.filter(Char::isDigit).take(4) }, label = { Text("Jahr") },
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(value = rating, onValueChange = { rating = it }, label = { Text("Altersfreigabe (z. B. FSK-12)") }, singleLine = true)
-                    OutlinedTextField(value = overview, onValueChange = { overview = it }, label = { Text("Beschreibung") }, minLines = 4)
+                    SunflixTextField(value = rating, onValueChange = { rating = it }, label = { Text("Altersfreigabe (z. B. FSK-12)") }, singleLine = true)
+                    SunflixTextField(value = overview, onValueChange = { overview = it }, label = { Text("Beschreibung") }, minLines = 4)
                     Text("Geänderte Felder werden gesperrt, damit Emby sie nicht wieder überschreibt.",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

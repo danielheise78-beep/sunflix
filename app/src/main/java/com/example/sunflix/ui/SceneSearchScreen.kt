@@ -105,7 +105,7 @@ private fun SceneSearchContent(client: EmbyClient, item: EmbyItem) {
         )
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            SunflixTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Welche Szene suchst du?") },

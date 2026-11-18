@@ -1,6 +1,8 @@
 package com.example.sunflix.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import coil3.ImageLoader
 import coil3.Uri
@@ -23,8 +25,8 @@ import java.net.URL
 
 /** Für die Diagnose: letzter Fehler beim Laden eines Bildes */
 object ImageDiag {
-    @Volatile var lastError: String? = null
-    @Volatile var loaded: Int = 0
+    var lastError by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var loaded by androidx.compose.runtime.mutableIntStateOf(0)
 }
 
 /**
@@ -92,6 +94,8 @@ fun SetupImageLoader() {
             }
         }
         ImageLoader.Builder(platformContext)
+            // Nur unser Lader – nicht die automatisch eingebundene Standard-Netzwerkbibliothek
+            .serviceLoaderEnabled(false)
             .components { add(UrlConnectionFetcher.Factory(dir)) }
             .build()
     }

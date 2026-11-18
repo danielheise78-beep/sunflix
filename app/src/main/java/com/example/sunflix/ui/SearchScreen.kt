@@ -101,7 +101,7 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "Suche", onBack = onBack)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            SunflixTextField(
                 value = query,
                 onValueChange = { query = it; voiceResult = null; voiceStatus = null },
                 placeholder = { Text("Titel – oder einfach einen Satz") },
