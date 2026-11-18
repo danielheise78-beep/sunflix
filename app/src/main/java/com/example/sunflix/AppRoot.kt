@@ -59,6 +59,7 @@ sealed interface Screen {
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
     data class Detail(val id: String) : Screen
+    data class Series(val id: String, val season: Int? = null) : Screen
     data class Ai(val query: String) : Screen
     data class Scene(val id: String) : Screen
     data object ServerStatus : Screen
@@ -156,8 +157,13 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     val pop: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     val open: (EmbyItem) -> Unit = { item ->
         push(
-            if (item.isFolder) Screen.Folder(item.id, item.name, item.type, item.collectionType)
-            else Screen.Detail(item.id)
+            when {
+                // Serien und Staffeln: Staffel-Übersicht wie in Emby
+                item.type == "Series" -> Screen.Series(item.id)
+                item.type == "Season" && item.seriesId != null -> Screen.Series(item.seriesId, item.indexNumber)
+                item.isFolder -> Screen.Folder(item.id, item.name, item.type, item.collectionType)
+                else -> Screen.Detail(item.id)
+            }
         )
     }
 
@@ -231,6 +237,11 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         })
                 }
                 is Screen.Folder -> FolderScreen(client, screen, open, onBack = pop)
+                is Screen.Series -> com.example.sunflix.ui.SeriesScreen(
+                    client, screen.id, screen.season, onBack = pop,
+                    onEpisode = { push(Screen.Detail(it.id)) },
+                    onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) }
+                )
                 is Screen.Detail -> DetailScreen(
                     client, screen.id, onBack = pop,
                     onSimilar = { item ->
