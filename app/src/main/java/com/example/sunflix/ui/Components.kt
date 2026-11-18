@@ -325,7 +325,8 @@ fun PosterRow(
 fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
     if (!expanded) return
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Eigener, langlebiger Bereich: das Menü schließt sich sofort, die Aktion soll trotzdem zu Ende laufen
+    val scope = QuickMenuScope
     fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
     androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
         Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, maxLines = 1)
@@ -372,3 +373,6 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
         androidx.compose.material3.DropdownMenuItem(text = { Text("ℹ Details") }, onClick = { onDismiss(); onOpen() })
     }
 }
+
+/** Läuft unabhängig von der Oberfläche weiter (Schnellmenü-Aktionen). */
+private val QuickMenuScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
