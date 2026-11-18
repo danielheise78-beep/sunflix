@@ -486,8 +486,11 @@ class AiClient(private val apiKey: String, private val model: String, private va
         val req = JSONObject()
             .put("model", model)
             .put("max_tokens", 8192)
-            .put("messages", out)
-        if (system.isNotEmpty()) req.put("system", system.toString())
+            .put("messages", cachedMessages(out))
+            // Wenig „Nachdenken“: schneller und günstiger, reicht für Film-Aufgaben
+            .put("output_config", JSONObject().put("effort", "low"))
+        // Prompt-Caching: fester Systemtext wird bei Anthropic zwischengespeichert
+        if (system.isNotEmpty()) req.put("system", JSONArray().put(cachedBlock(system.toString())))
         // Neuere Claude-Modelle lehnen „temperature“ ab – darum wird sie nicht mitgeschickt.
 
         val conn = URL(ANTHROPIC_ENDPOINT).openConnection() as HttpURLConnection
@@ -524,6 +527,35 @@ class AiClient(private val apiKey: String, private val model: String, private va
         }
     }
 
+    // ---------- Prompt-Caching ----------
+    // Große, gleichbleibende Teile (Systemtext, Mediathek-Liste, Untertitel) werden markiert.
+    // Bei der nächsten Anfrage mit gleichem Anfang liest Claude sie aus dem Zwischenspeicher:
+    // deutlich günstiger (ca. 10 % des Preises) und schneller. Gilt etwa 5 Minuten.
+
+    private fun cachedBlock(text: String) = JSONObject().put("type", "text").put("text", text)
+        .put("cache_control", JSONObject().put("type", "ephemeral"))
+
+    private fun plainBlock(text: String) = JSONObject().put("type", "text").put("text", text)
+
+    /** Markiert in der ersten Benutzer-Nachricht den gleichbleibenden Teil (vor ANFRAGE/WUNSCH/SZENE). */
+    private fun cachedMessages(messages: JSONArray): JSONArray {
+        val out = JSONArray()
+        var marked = false
+        for (i in 0 until messages.length()) {
+            val m = messages.getJSONObject(i)
+            val content = m.opt("content")
+            if (!marked && m.optString("role") == "user" && content is String && content.length > 2000) {
+                val cut = Regex("""\n\n(ANFRAGE|WUNSCH|SZENE): """).findAll(content).lastOrNull()?.range?.first
+                val blocks = if (cut != null && cut > 0)
+                    JSONArray().put(cachedBlock(content.substring(0, cut))).put(plainBlock(content.substring(cut)))
+                else JSONArray().put(cachedBlock(content))
+                out.put(JSONObject().put("role", "user").put("content", blocks))
+                marked = true
+            } else out.put(m)
+        }
+        return out
+    }
+
     private fun postOpenRouter(body: JSONObject): String {
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
         try {
@@ -535,6 +567,19 @@ class AiClient(private val apiKey: String, private val model: String, private va
             conn.setRequestProperty("Authorization", "Bearer $apiKey")
             conn.setRequestProperty("HTTP-Referer", "https://sunflix.local")
             conn.setRequestProperty("X-Title", "Sunflix")
+            if (model.startsWith("anthropic/")) {
+                // Claude über OpenRouter: Caching-Markierungen mitschicken, temperature weglassen
+                val msgs = body.optJSONArray("messages") ?: JSONArray()
+                val fixed = JSONArray()
+                for (i in 0 until msgs.length()) {
+                    val m = msgs.getJSONObject(i)
+                    if (m.optString("role") == "system" && m.opt("content") is String)
+                        fixed.put(JSONObject().put("role", "system").put("content", JSONArray().put(cachedBlock(m.getString("content")))))
+                    else fixed.put(m)
+                }
+                body.put("messages", cachedMessages(fixed))
+                body.remove("temperature")
+            }
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
 
             val code = conn.responseCode
