@@ -73,9 +73,17 @@ object ServerAddress {
     suspend fun check(context: Context, base: String): Boolean = withContext(Dispatchers.IO) {
         val before = map(base)
         val ext = normalize(externalUrl(context, base))
+        // http ↔ https: falls nur die andere Variante funktioniert
+        fun other(u: String) = when {
+            u.startsWith("https://", true) -> "http://" + u.substring(8)
+            u.startsWith("http://", true) -> "https://" + u.substring(7)
+            else -> u
+        }
         when {
             reachable(base, 2500) -> { active.remove(base); status = "Zu Hause – lokale Adresse" }
+            reachable(other(base), 3000) -> { active[base] = other(base); status = "Adresse per ${other(base).substringBefore(':')}" }
             ext.isNotEmpty() && reachable(ext, 5000) -> { active[base] = ext; status = "Unterwegs – externe Adresse" }
+            ext.isNotEmpty() && reachable(other(ext), 5000) -> { active[base] = other(ext); status = "Unterwegs – externe Adresse" }
             mac(context, base).isNotBlank() -> {
                 status = "Server schläft – wird geweckt …"
                 wake(mac(context, base), broadcast(context, base), base)

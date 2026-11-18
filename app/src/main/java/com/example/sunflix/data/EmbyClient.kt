@@ -47,7 +47,13 @@ class EmbyClient(
 
         fun normalize(url: String): String {
             var u = url.trim().trimEnd('/')
-            if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) u = "http://$u"
+            if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) {
+                // Domain ohne Port (z. B. emby.meinedomain.de) läuft fast immer über https,
+                // IP-Adressen und Adressen mit Port (192.168.1.10:8096) meist über http
+                val host = u.substringBefore('/')
+                val isIp = host.substringBefore(':').all { it.isDigit() || it == '.' }
+                u = if (!isIp && !host.contains(':')) "https://$u" else "http://$u"
+            }
             if (u.endsWith("/emby", true)) u = u.dropLast(5)
             return u
         }
