@@ -1,5 +1,7 @@
 package com.example.sunflix.ui
 
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,18 +57,40 @@ import kotlinx.coroutines.launch
 
 /** Kachel für einen Seerr-Titel (TMDB-Poster) mit Status-Plakette. */
 @Composable
-fun SeerrCard(media: SeerrMedia, width: androidx.compose.ui.unit.Dp? = 120.dp, onClick: () -> Unit) {
+fun SeerrCard(media: SeerrMedia, width: androidx.compose.ui.unit.Dp? = 120.dp, highlight: Boolean = false, onClick: () -> Unit) {
     val sized = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
     Column(sized.tvFocus().clickable(onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(NightSurfaceHigh)
+                .then(if (highlight) Modifier.border(2.dp, SeerrPurple, RoundedCornerShape(10.dp)) else Modifier)
         ) {
             Text(media.title, Modifier.align(Alignment.Center).padding(8.dp), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall)
             media.posterUrl?.let {
                 AsyncImage(model = it, contentDescription = media.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
-            media.statusLabel?.let { label ->
+            if (highlight) {
+                // Eindeutig als Seerr-Treffer markiert: Kennung oben rechts, Band unten
+                Text(
+                    "SEERR",
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                        .background(SeerrPurple).padding(horizontal = 5.dp, vertical = 1.dp),
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black
+                )
+                Text(
+                    when {
+                        media.available -> "✓ Vorhanden"
+                        media.partially -> "◐ Teilweise da"
+                        media.requested -> "⏳ Angefragt"
+                        else -> "＋ Anfragen"
+                    },
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(if (media.requested || media.available || media.partially) Color(0xE0000000) else SeerrPurple.copy(alpha = 0.92f))
+                        .padding(vertical = 4.dp),
+                    color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                )
+            }
+            if (!highlight) media.statusLabel?.let { label ->
                 Text(
                     label,
                     Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
@@ -86,13 +110,41 @@ fun SeerrCard(media: SeerrMedia, width: androidx.compose.ui.unit.Dp? = 120.dp, o
 }
 
 @Composable
-fun SeerrRow(title: String, items: List<SeerrMedia>, onClick: (SeerrMedia) -> Unit) {
+fun SeerrRow(title: String, items: List<SeerrMedia>, highlight: Boolean = false, subtitle: String? = null, onClick: (SeerrMedia) -> Unit) {
     if (items.isEmpty()) return
-    SectionTitle(title)
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m) { onClick(m) } }
+    if (!highlight) {
+        SectionTitle(title)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m) { onClick(m) } }
+        }
+        return
+    }
+    // Hervorgehobener Seerr-Bereich (z. B. in der Suche): eigener Kasten in Seerr-Lila
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(SeerrPurple.copy(alpha = 0.14f)).border(1.dp, SeerrPurple.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .padding(vertical = 10.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "SEERR", Modifier.clip(RoundedCornerShape(6.dp)).background(SeerrPurple).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m, highlight = true) { onClick(m) } }
+        }
     }
 }
+
+/** Erkennungsfarbe für alles, was von Seerr kommt */
+val SeerrPurple = Color(0xFF7C5CFF)
 
 /**
  * Details zu einem Seerr-Titel: Beschreibung, bei Serien Staffelwahl, „Anfragen“ –

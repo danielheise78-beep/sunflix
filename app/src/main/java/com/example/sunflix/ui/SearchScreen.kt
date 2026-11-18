@@ -281,6 +281,9 @@ private fun SeerrSuggestions(query: String, onOpenLibraryItem: (String) -> Unit,
     var selected by remember { mutableStateOf<com.example.sunflix.data.SeerrMedia?>(null) }
     // Schon vorhandene Titel ausblenden, wenn sie oben in der Sammlung stehen
     val list = hits.valueOrNull.orEmpty().filter { !hideAvailable || !it.available }
-    if (list.isNotEmpty()) SeerrRow(if (hideAvailable) "🙋 Noch nicht da – bei Seerr anfragen" else "🙋 Bei Seerr anfragen", list) { selected = it }
+    if (list.isNotEmpty()) SeerrRow(
+        "Nicht in deiner Sammlung – anfragen", list, highlight = true,
+        subtitle = "Treffer von Seerr · antippen zum Anfragen"
+    ) { selected = it }
     selected?.let { m -> SeerrDetailDialog(seerr, m, onOpenLibraryItem) { selected = null } }
 }
