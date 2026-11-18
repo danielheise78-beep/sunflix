@@ -63,8 +63,8 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // 16:9, auf großen Bildschirmen höchstens 60 % der Höhe
-        val height = (maxWidth * 9f / 16f).coerceAtMost(520.dp)
+        // Schmales Breitbild-Banner (ca. 2,4 : 1), höchstens 300 dp hoch
+        val height = (maxWidth * 0.42f).coerceIn(170.dp, 300.dp)
         Crossfade(targetState = items[index % items.size], animationSpec = tween(900), label = "hero") { item ->
             Box(Modifier.fillMaxWidth().height(height)) {
                 AsyncImage(
@@ -74,11 +74,11 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 )
                 // Verläufe für Lesbarkeit
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 120f)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 60f)))
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Night.copy(alpha = 0.75f), Color.Transparent))))
 
                 Column(
-                    Modifier.align(Alignment.BottomStart).padding(16.dp).widthIn(max = 520.dp)
+                    Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 10.dp).widthIn(max = 520.dp)
                 ) {
                     // Logo-Bild, wenn Emby eins hat – sonst großer Titel
                     if (item.logoTag != null) {
@@ -87,15 +87,15 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                             contentDescription = item.name,
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.CenterStart,
-                            modifier = Modifier.heightIn(max = 80.dp).fillMaxWidth(0.7f)
+                            modifier = Modifier.heightIn(max = 44.dp).fillMaxWidth(0.55f)
                         )
                     } else {
                         Text(
-                            item.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                            item.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         listOfNotNull(
                             item.year?.toString(),
@@ -106,23 +106,28 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                         style = MaterialTheme.typography.labelMedium,
                         color = SunYellow
                     )
-                    item.overview?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // Beschreibung nur bei genug Platz
+                    if (height >= 240.dp) item.overview?.let {
+                        Spacer(Modifier.height(2.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp), modifier = Modifier.heightIn(min = 34.dp), onClick = {
                             if (item.type == "Movie") Playback.play(context, client, item, item.resumeMs) else onOpen(item)
                         }) { Text(if (item.type == "Movie") "▶ Abspielen" else "▶ Ansehen", fontWeight = FontWeight.Bold) }
-                        OutlinedButton(onClick = { onOpen(item) }) { Text("ℹ Mehr Infos") }
+                        OutlinedButton(
+                            onClick = { onOpen(item) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 34.dp)
+                        ) { Text("ℹ Infos") }
                     }
                 }
             }
         }
         // Punkte unten rechts
         Row(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            Modifier.align(Alignment.BottomEnd).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             items.indices.forEach { i ->
