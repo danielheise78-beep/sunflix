@@ -56,6 +56,7 @@ import com.example.sunflix.ui.theme.SkinState
 /** Bildschirme innerhalb eines Reiters. */
 sealed interface Screen {
     data object Wrapped : Screen
+    data object Favorites : Screen
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
     data class Detail(val id: String) : Screen
@@ -79,7 +80,6 @@ sealed interface Screen {
 
 enum class Tab(val label: String, val icon: String) {
     Home("Start", "🏠"),
-    Favorites("Favoriten", "⭐"),
     Search("Suche", "🔍"),
     Discover("Entdecken", "🧭"),
     Ai("KI", "✨"),
@@ -217,6 +217,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         client, open, onSwitchProfile = onSwitchProfile, profileName = store.userName,
                         onAchievements = { push(Screen.Achievements) },
                         onWrapped = { push(Screen.Wrapped) },
+                        onFavorites = { push(Screen.Favorites) },
                         onVoice = { com.example.sunflix.data.DeepLink.voice = true; com.example.sunflix.data.DeepLink.tab = Tab.Search.name }
                     )
                     Tab.Search -> SearchScreen(client, open, onBack = null)
@@ -227,7 +228,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     )
                     Tab.Tv -> com.example.sunflix.ui.TvScreen(client)
                     Tab.Downloads -> com.example.sunflix.ui.DownloadsScreen()
-                    Tab.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) })
                     Tab.Settings -> SettingsScreen(client, store, onLogout, onSwitchProfile = onSwitchProfile, onServerStatus = { push(Screen.ServerStatus) },
                         onGapFinder = { push(Screen.GapFinder) }, onDoctor = { push(Screen.Doctor) },
                         onLayout = { push(Screen.Layout) }, onAchievements = { push(Screen.Achievements) },
@@ -270,6 +270,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
                 Screen.Wrapped -> com.example.sunflix.ui.WrappedScreen(client, onBack = pop)
+                Screen.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) }, onBack = pop)
                 Screen.Users -> com.example.sunflix.ui.UserAdminScreen(client, onBack = pop)
                 is Screen.Images -> com.example.sunflix.ui.ImagePickerScreen(client, screen.id, screen.type, onBack = pop)
                 Screen.Collections -> com.example.sunflix.ui.CollectionsScreen(client, onBack = pop)

@@ -23,7 +23,7 @@ import com.example.sunflix.data.Person
 
 /** Reiter „Favoriten“: alles, was auf dem Server als Favorit markiert ist – immer aktuell. */
 @Composable
-fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (Person) -> Unit) {
+fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (Person) -> Unit, onBack: (() -> Unit)? = null) {
     val refresh = rememberResumeCounter()
     var filter by rememberSaveable { mutableStateOf("all") }
     var sort by rememberSaveable { mutableStateOf("name") }
@@ -35,7 +35,7 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
     val people by rememberLoad(client, refresh) { client.favoritePeople() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("⭐ Favoriten")
+        TopBar("⭐ Favoriten", onBack = onBack)
         val all = items.valueOrNull.orEmpty()
         val filters = listOf(
             "all" to "Alle",

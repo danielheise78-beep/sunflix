@@ -24,6 +24,7 @@ fun HomeScreen(
     onSwitchProfile: (() -> Unit)? = null,
     profileName: String = "",
     onVoice: (() -> Unit)? = null,
+    onFavorites: (() -> Unit)? = null,
     onAchievements: (() -> Unit)? = null,
     onWrapped: (() -> Unit)? = null,
 ) {
@@ -38,6 +39,8 @@ fun HomeScreen(
             // Sprachsuche direkt von der Startseite
             if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
                 androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
+            // Favoriten: Stern links neben dem Benutzernamen
+            if (onFavorites != null) TextButton(onClick = onFavorites) { Text("⭐") }
             if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
                 Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
             }
