@@ -488,7 +488,7 @@ class AiClient(private val apiKey: String, private val model: String, private va
             .put("max_tokens", 8192)
             .put("messages", out)
         if (system.isNotEmpty()) req.put("system", system.toString())
-        if (body.has("temperature")) req.put("temperature", body.optDouble("temperature").coerceIn(0.0, 1.0))
+        // Neuere Claude-Modelle lehnen „temperature“ ab – darum wird sie nicht mitgeschickt.
 
         val conn = URL(ANTHROPIC_ENDPOINT).openConnection() as HttpURLConnection
         try {
