@@ -53,6 +53,29 @@ object Subtitles {
         }
     }
 
+    /** Kurzer Sprachname für die Übersicht */
+    fun languageName(track: SubtitleTrack): String = when (track.language?.lowercase()?.take(3)) {
+        "ger", "deu", "de" -> "Deutsch"
+        "eng", "en" -> "Englisch"
+        "fre", "fra", "fr" -> "Französisch"
+        "spa", "es" -> "Spanisch"
+        "ita", "it" -> "Italienisch"
+        "jpn", "ja" -> "Japanisch"
+        "dut", "nld", "nl" -> "Niederländisch"
+        "pol", "pl" -> "Polnisch"
+        "tur", "tr" -> "Türkisch"
+        "rus", "ru" -> "Russisch"
+        "por", "pt" -> "Portugiesisch"
+        "swe", "sv" -> "Schwedisch"
+        "dan", "da" -> "Dänisch"
+        "nor", "no" -> "Norwegisch"
+        "fin", "fi" -> "Finnisch"
+        "chi", "zho", "zh" -> "Chinesisch"
+        "kor", "ko" -> "Koreanisch"
+        null, "", "und" -> track.title.take(14)
+        else -> track.language!!.uppercase()
+    }
+
     fun isGerman(track: SubtitleTrack) = track.language in GERMAN || track.title.contains("deutsch", true)
 
     /** Beste fremdsprachige Spur als Vorlage für die Übersetzung (Englisch bevorzugt). */

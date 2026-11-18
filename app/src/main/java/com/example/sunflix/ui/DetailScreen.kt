@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -145,12 +146,20 @@ private fun DetailContent(
                 Text("✓ Gesehen", color = SunYellow, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 6.dp))
             }
-            if (!item.isIso) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { Playback.playWithVlc(context, client, item) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Mit VLC-Engine abspielen") }
+            // VLC nur noch versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
+            if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) {
+                var more by remember { mutableStateOf(false) }
+                Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.CenterEnd) {
+                    androidx.compose.material3.TextButton(onClick = { more = true }) {
+                        Text("⋯ Weitere", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("▶ Mit VLC-Engine abspielen") },
+                            onClick = { more = false; Playback.playWithVlc(context, client, item) }
+                        )
+                    }
+                }
             }
 
             DownloadSection(client, item)
@@ -261,17 +270,40 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
     val running = tr.progress[item.id]
     val ready = tr.finished[item.id] == true || tr.exists(context, item.id)
 
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(NightSurface)
-            .padding(12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Text("💬 Untertitel", fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        when (val o = overview) {
+        var open by remember(item.id) { mutableStateOf(false) }
+        // Kopfzeile: kurz zusammengefasst, Antippen klappt die Details auf
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text("💬 Untertitel", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(8.dp))
+            val short = when (val o = overview) {
+                is Load.Ok -> {
+                    val (text, imageCount) = o.value
+                    val langs = text.map { com.example.sunflix.data.Subtitles.languageName(it) }.distinct()
+                    val total = text.size + imageCount
+                    when {
+                        ready -> "KI-Deutsch ✓"
+                        total == 0 -> "keine"
+                        else -> (langs.take(3).joinToString(", ") + if (langs.size > 3) " +${langs.size - 3}" else "")
+                            .ifBlank { "$total Bild-Untertitel" }
+                    }
+                }
+                is Load.Loading -> "…"
+                else -> ""
+            }
+            Text(short, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (running != null) Text("${(running * 100).toInt()} %", style = MaterialTheme.typography.labelSmall, color = SunYellow)
+            Text(if (open) " ▲" else " ▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open || running != null) when (val o = overview) {
             is Load.Loading -> Text("Prüfe …", style = MaterialTheme.typography.bodySmall)
             is Load.Err -> Text("Konnte Untertitel nicht prüfen: ${o.message}", color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
@@ -280,7 +312,7 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
                 val german = text.filter { com.example.sunflix.data.Subtitles.isGerman(it) }
                 val foreign = text.filterNot { com.example.sunflix.data.Subtitles.isGerman(it) }
                 val summary = buildList {
-                    if (text.isNotEmpty()) add("Text: " + text.joinToString(", ") { it.title })
+                    if (text.isNotEmpty()) add("Text (${text.size}): " + text.joinToString(", ") { it.title })
                     if (imageCount > 0) add("Bild-Untertitel: $imageCount (nicht übersetzbar)")
                 }
                 Text(
