@@ -333,33 +333,42 @@ class AiClient(private val apiKey: String, private val model: String, private va
     }
 
     /** KI-Wunschliste: passende Titel, die in der Sammlung noch FEHLEN. (Titel, Jahr, Typ movie|tv, Grund) */
-    suspend fun wishlist(wish: String, owned: List<EmbyItem>): List<Triple<Pair<String, Int?>, String, String>> =
+    /** KI-Wunschliste: Titel, die zum Wunsch passen und noch fehlen – plus TMDB-Stichwörter für viele weitere Treffer. */
+    data class WishIdeas(val titles: List<Triple<Pair<String, Int?>, String, String>>, val keywords: List<String>, val onlyMovies: Boolean)
+
+    suspend fun wishlist(wish: String, owned: List<EmbyItem>, count: Int = 40, exclude: List<String> = emptyList()): WishIdeas =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
             val system = """
                 Du bist Filmexperte. Der Nutzer beschreibt, was ihm in seiner Sammlung fehlt oder worauf er Lust hat.
-                Schlage bis zu 15 passende, bereits erschienene Filme oder Serien vor, die NICHT in seiner Sammlung sind.
-                Nutze bekannte Originaltitel oder übliche deutsche Titel, mit Erscheinungsjahr.
+                Schlage bis zu $count passende, bereits erschienene Filme oder Serien vor, die NICHT in seiner Sammlung sind
+                (Klassiker UND weniger bekannte Titel, verschiedene Jahrzehnte). Nutze bekannte Originaltitel oder übliche
+                deutsche Titel, mit Erscheinungsjahr. Nenne außerdem 1–3 englische TMDB-Stichwörter zum Thema
+                (z. B. „christmas“, „zombie“, „time travel“, „heist“), falls es ein klares Thema gibt, sonst eine leere Liste.
                 Antworte NUR mit JSON:
-                {"titel": [{"titel": "…", "jahr": 1984, "typ": "film" oder "serie", "grund": "sehr kurz, Deutsch"}]}
+                {"titel": [{"titel": "…", "jahr": 1984, "typ": "film" oder "serie", "grund": "sehr kurz, Deutsch"}],
+                 "stichwoerter": ["…"], "nur_filme": true/false}
             """.trimIndent()
             val ownedList = owned.joinToString("\n") { "${it.name} (${it.year ?: "?"})" }
+            val more = if (exclude.isEmpty()) "" else "\n\nSCHON VORGESCHLAGEN (nicht wiederholen):\n" + exclude.joinToString("\n")
             val body = JSONObject()
                 .put("model", model)
-                .put("temperature", 0.5)
+                .put("temperature", 0.6)
                 .put(
                     "messages", JSONArray()
                         .put(JSONObject().put("role", "system").put("content", system))
-                        .put(JSONObject().put("role", "user").put("content", "SAMMLUNG:\n$ownedList\n\nWUNSCH: $wish"))
+                        .put(JSONObject().put("role", "user").put("content", "SAMMLUNG:\n$ownedList$more\n\nWUNSCH: $wish"))
                 )
             val json = extractJson(post(body))
             val arr = json.optJSONArray("titel") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i ->
+            val titles = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 val t = o.optString("titel").ifBlank { return@mapNotNull null }
                 val type = if (o.optString("typ").startsWith("s", ignoreCase = true)) "tv" else "movie"
                 Triple(t to o.optInt("jahr", 0).takeIf { it > 1800 }, type, o.optString("grund"))
             }
+            val kws = json.optJSONArray("stichwoerter")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filter { it.isNotBlank() }.take(3)
+            WishIdeas(titles, kws, json.optBoolean("nur_filme", false))
         }
 
     /** KI-Sammlungen: sinnvolle Sammlungen aus der eigenen Mediathek (Name, Beschreibung, Titel in Reihenfolge). */

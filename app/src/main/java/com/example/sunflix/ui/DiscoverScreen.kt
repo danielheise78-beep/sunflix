@@ -345,22 +345,43 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
     val checked = remember { mutableStateMapOf<Int, Boolean>() }
     var requestResult by remember { mutableStateOf<String?>(null) }
 
-    fun ask() {
+    var keywordPage by remember { mutableStateOf(0) }
+    var keywords by remember { mutableStateOf<List<String>>(emptyList()) }
+    var onlyMovies by remember { mutableStateOf(false) }
+
+    /** Erst die KI-Vorschläge, dann viele weitere über TMDB-Stichwörter; „Mehr“ lädt nach. */
+    fun ask(more: Boolean = false) {
         if (wish.isBlank() || seerr == null) return
         busy = true; error = null; requestResult = null
         scope.launch {
             try {
                 status = "Lese deine Sammlung …"
                 val owned = CatalogCache.get(client)
-                status = "KI sucht passende Titel, die dir fehlen …"
-                val ideas = AiClient.from(settings).wishlist(wish, owned)
+                val before = if (more) results else emptyList()
+                status = if (more) "KI sucht weitere Titel …" else "KI sucht passende Titel, die dir fehlen …"
+                val ideas = AiClient.from(settings).wishlist(wish, owned, 40, before.map { "${it.first.title} (${it.first.year ?: "?"})" })
+                if (!more) { keywords = ideas.keywords; onlyMovies = ideas.onlyMovies; keywordPage = 0 }
                 status = "Gleiche mit Seerr ab …"
-                val found = coroutineScope {
-                    ideas.map { (ty, type, reason) -> async { runCatching { seerr.find(ty.first, ty.second, type) }.getOrNull()?.let { it to reason } } }
-                        .awaitAll().filterNotNull()
-                }.filter { !it.first.available }.distinctBy { it.first.tmdbId }
+                val fromAi = coroutineScope {
+                    ideas.titles.map { (ty, type, reason) ->
+                        async { runCatching { seerr.find(ty.first, ty.second, type) }.getOrNull()?.let { it to reason } }
+                    }.awaitAll().filterNotNull()
+                }
+                // Thema per Stichwort: liefert viel mehr Treffer (z. B. alle Weihnachtsfilme bei TMDB)
+                val fromKeywords = if (keywords.isNotEmpty()) {
+                    status = "Suche weitere Titel zum Thema „${keywords.joinToString()}“ …"
+                    val pages = 3
+                    val start = keywordPage * pages
+                    keywords.flatMap { kw ->
+                        runCatching { seerr.byKeyword(kw, pages = start + pages, includeTv = !onlyMovies) }.getOrDefault(emptyList())
+                    }.map { it to "passt zum Thema „${keywords.first()}“" }.also { keywordPage++ }
+                } else emptyList()
+                val ownedNames = owned.map { it.name.lowercase() }.toSet()
+                val found = (before + fromAi + fromKeywords)
+                    .filter { !it.first.available && it.first.title.lowercase() !in ownedNames }
+                    .distinctBy { it.first.type + it.first.tmdbId }
                 results = found
-                checked.clear(); found.forEach { if (!it.first.requested) checked[it.first.tmdbId] = true }
+                found.forEach { if (!it.first.requested && checked[it.first.tmdbId] == null) checked[it.first.tmdbId] = it in fromAi }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 error = e.message
             } finally { busy = false }
@@ -378,7 +399,7 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
                 OutlinedTextField(value = wish, onValueChange = { wish = it }, singleLine = true,
                     placeholder = { Text("z. B. die besten Horrorfilme der 80er") }, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = ::ask, enabled = !busy) { Text("Los") }
+                Button(onClick = { ask() }, enabled = !busy) { Text("Los") }
             }
             if (busy) Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = SunYellow, strokeWidth = 2.dp)
@@ -390,6 +411,11 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
             val toRequest = results.filter { checked[it.first.tmdbId] == true }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${results.size} Vorschläge", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                androidx.compose.material3.TextButton(onClick = {
+                    val all = results.filter { !it.first.requested }.all { checked[it.first.tmdbId] == true }
+                    results.forEach { if (!it.first.requested) checked[it.first.tmdbId] = !all }
+                }) { Text("Alle/Keine") }
+                androidx.compose.material3.TextButton(onClick = { ask(more = true) }) { Text("＋ Mehr") }
                 Button(enabled = toRequest.isNotEmpty() && requestResult == null, onClick = {
                     scope.launch {
                         var ok = 0

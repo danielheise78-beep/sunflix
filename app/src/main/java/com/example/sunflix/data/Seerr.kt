@@ -133,6 +133,26 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
         return (0 until arr.length()).mapNotNull { SeerrMedia.from(arr.getJSONObject(it), typeHint) }
     }
 
+    /**
+     * Viele Treffer zu einem Thema über TMDB-Stichwörter (z. B. „christmas“ → hunderte Weihnachtsfilme).
+     */
+    suspend fun byKeyword(keyword: String, pages: Int = 3, includeTv: Boolean = true): List<SeerrMedia> {
+        val ids = runCatching {
+            val arr = JSONObject(call("GET", "/search/keyword?query=${enc(keyword)}&page=1")).optJSONArray("results") ?: JSONArray()
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+                .filter { it.optString("name").equals(keyword, true) || it.optString("name").contains(keyword, true) }
+                .take(3).map { it.optInt("id") }
+        }.getOrDefault(emptyList())
+        if (ids.isEmpty()) return emptyList()
+        val kw = ids.joinToString(",")
+        val out = mutableListOf<SeerrMedia>()
+        for (page in 1..pages) {
+            runCatching { out += mediaList(call("GET", "/discover/movies?keywords=$kw&page=$page&sortBy=popularity.desc&language=de"), "movie") }
+            if (includeTv) runCatching { out += mediaList(call("GET", "/discover/tv?keywords=$kw&page=$page&sortBy=popularity.desc&language=de"), "tv") }
+        }
+        return out.distinctBy { it.type + it.tmdbId }
+    }
+
     // ---- Entdecken ----
     suspend fun trending() = mediaList(call("GET", "/discover/trending?page=1&language=de"))
     suspend fun popularMovies() = mediaList(call("GET", "/discover/movies?page=1&language=de"), "movie")
@@ -173,7 +193,7 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
 
     /** Sucht Film oder Serie; bevorzugt passendes Jahr. */
     suspend fun find(title: String, year: Int?, type: String? = null): SeerrMedia? {
-        val hits = search(title).filter { type == null || it.type == type }
+        val hits = search(title, pages = 1).filter { type == null || it.type == type }
         return hits.firstOrNull { year != null && it.year == year }
             ?: hits.firstOrNull { year != null && it.year != null && kotlin.math.abs(it.year - year) <= 1 }
             ?: hits.firstOrNull()
