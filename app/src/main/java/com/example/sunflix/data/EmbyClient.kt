@@ -47,6 +47,10 @@ class EmbyClient(
 
         fun normalize(url: String): String {
             var u = url.trim().trimEnd('/')
+            // Fernseh-Tastaturen schreiben gern „HTTPS://…“ groß – Schema und Rechnername immer klein
+            Regex("^(https?)://([^/]+)", RegexOption.IGNORE_CASE).find(u)?.let { m ->
+                u = m.groupValues[1].lowercase() + "://" + m.groupValues[2].lowercase() + u.substring(m.range.last + 1)
+            }
             if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) {
                 // Domain ohne Port (z. B. emby.meinedomain.de) läuft fast immer über https,
                 // IP-Adressen und Adressen mit Port (192.168.1.10:8096) meist über http

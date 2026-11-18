@@ -77,7 +77,7 @@ class UrlConnectionFetcher(private val url: String, private val cacheDir: File?)
 
     class Factory(private val cacheDir: File?) : Fetcher.Factory<Uri> {
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? =
-            if (data.scheme == "http" || data.scheme == "https") UrlConnectionFetcher(data.toString(), cacheDir) else null
+            if (data.scheme.equals("http", true) || data.scheme.equals("https", true)) UrlConnectionFetcher(data.toString(), cacheDir) else null
     }
 }
 

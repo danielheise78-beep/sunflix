@@ -52,6 +52,9 @@ object ServerAddress {
     private fun normalize(url: String): String {
         var u = url.trim().trimEnd('/')
         if (u.isEmpty()) return u
+        Regex("^(https?)://([^/]+)", RegexOption.IGNORE_CASE).find(u)?.let { m ->
+            u = m.groupValues[1].lowercase() + "://" + m.groupValues[2].lowercase() + u.substring(m.range.last + 1)
+        }
         if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) u = "http://$u"
         if (u.endsWith("/emby", true)) u = u.dropLast(5)
         return u
