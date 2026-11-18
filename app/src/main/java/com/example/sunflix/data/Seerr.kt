@@ -138,7 +138,18 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
     suspend fun popularMovies() = mediaList(call("GET", "/discover/movies?page=1&language=de"), "movie")
     suspend fun popularSeries() = mediaList(call("GET", "/discover/tv?page=1&language=de"), "tv")
     suspend fun upcomingMovies() = mediaList(call("GET", "/discover/movies/upcoming?page=1&language=de"), "movie")
-    suspend fun search(query: String) = mediaList(call("GET", "/search?query=${enc(query)}&page=1&language=de"))
+    /** Suche über mehrere Seiten (Seerr liefert 20 je Seite, darunter auch Personen). */
+    suspend fun search(query: String, pages: Int = 3): List<SeerrMedia> {
+        val out = mutableListOf<SeerrMedia>()
+        for (page in 1..pages) {
+            val json = runCatching { call("GET", "/search?query=${enc(query)}&page=$page&language=de") }.getOrNull() ?: break
+            val list = mediaList(json)
+            out += list
+            val total = runCatching { JSONObject(json).optInt("totalPages", 1) }.getOrDefault(1)
+            if (page >= total) break
+        }
+        return out.distinctBy { it.type + it.tmdbId }
+    }
 
     /** Details inkl. Staffeln (bei Serien). */
     suspend fun details(type: String, tmdbId: Int): Pair<SeerrMedia?, List<SeerrSeason>> {

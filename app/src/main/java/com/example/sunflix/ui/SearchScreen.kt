@@ -277,7 +277,7 @@ private fun SceneResultList(client: EmbyClient, results: List<com.example.sunfli
 private fun SeerrSuggestions(query: String, onOpenLibraryItem: (String) -> Unit, hideAvailable: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val seerr = remember { com.example.sunflix.data.SeerrClient.fromSettings(com.example.sunflix.data.Settings(context)) } ?: return
-    val hits by rememberLoad(query) { seerr.search(query).take(12) }
+    val hits by rememberLoad(query) { seerr.search(query).take(40) }
     var selected by remember { mutableStateOf<com.example.sunflix.data.SeerrMedia?>(null) }
     // Schon vorhandene Titel ausblenden, wenn sie oben in der Sammlung stehen
     val list = hits.valueOrNull.orEmpty().filter { !hideAvailable || !it.available }
