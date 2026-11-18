@@ -84,6 +84,36 @@ fun SettingsScreen(
             KidsCard(settings)
             if (com.example.sunflix.data.KidsMode.active) return@Column
 
+            Card("🔄 Updates") {
+                Text("Installiert: Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
+                if (!com.example.sunflix.data.Updater.available) {
+                    Text("Selbst-Update ist in diesem Build nicht eingerichtet.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    var auto by remember { mutableStateOf(com.example.sunflix.data.Updater.autoCheck(context)) }
+                    var checking by remember { mutableStateOf(false) }
+                    var result by remember { mutableStateOf<String?>(null) }
+                    var found by remember { mutableStateOf<com.example.sunflix.data.UpdateInfo?>(null) }
+                    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+                    Choice("Automatisch nach Updates suchen", auto) {
+                        auto = !auto; com.example.sunflix.data.Updater.setAutoCheck(context, auto)
+                    }
+                    OutlinedButton(enabled = !checking, onClick = {
+                        checking = true; result = null
+                        updateScope.launch {
+                            result = try {
+                                val u = com.example.sunflix.data.Updater.check(context)
+                                found = u
+                                if (u == null) "✓ Du hast die neueste Version." else null
+                            } catch (e: Exception) { "Fehler: ${e.message}" }
+                            checking = false
+                        }
+                    }) { Text(if (checking) "Suche …" else "Nach Updates suchen") }
+                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    found?.let { com.example.sunflix.ui.UpdateDialog(it, onDismiss = { found = null }) }
+                }
+            }
+
             Card("🧰 Werkzeuge") {
                 OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
                 OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
@@ -400,36 +430,6 @@ fun SettingsScreen(
                 result?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            Card("🔄 Updates") {
-                Text("Installiert: Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
-                if (!com.example.sunflix.data.Updater.available) {
-                    Text("Selbst-Update ist in diesem Build nicht eingerichtet.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    var auto by remember { mutableStateOf(com.example.sunflix.data.Updater.autoCheck(context)) }
-                    var checking by remember { mutableStateOf(false) }
-                    var result by remember { mutableStateOf<String?>(null) }
-                    var found by remember { mutableStateOf<com.example.sunflix.data.UpdateInfo?>(null) }
-                    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
-                    Choice("Automatisch nach Updates suchen", auto) {
-                        auto = !auto; com.example.sunflix.data.Updater.setAutoCheck(context, auto)
-                    }
-                    OutlinedButton(enabled = !checking, onClick = {
-                        checking = true; result = null
-                        updateScope.launch {
-                            result = try {
-                                val u = com.example.sunflix.data.Updater.check(context)
-                                found = u
-                                if (u == null) "✓ Du hast die neueste Version." else null
-                            } catch (e: Exception) { "Fehler: ${e.message}" }
-                            checking = false
-                        }
-                    }) { Text(if (checking) "Suche …" else "Nach Updates suchen") }
-                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    found?.let { com.example.sunflix.ui.UpdateDialog(it, onDismiss = { found = null }) }
                 }
             }
 
