@@ -38,6 +38,9 @@ import com.example.sunflix.data.SessionStore
 import com.example.sunflix.data.Settings
 import com.example.sunflix.ui.theme.NightSurface
 import kotlinx.coroutines.launch
+import com.example.sunflix.ui.theme.SunYellow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Button
 
 @Composable
 fun SettingsScreen(
@@ -58,6 +61,18 @@ fun SettingsScreen(
     var player by remember { mutableStateOf(settings.player) }
     var bitrate by remember { mutableIntStateOf(settings.maxBitrate) }
     var aiKey by remember { mutableStateOf(settings.openRouterKey) }
+    val isAdmin = com.example.sunflix.data.AdminState.isAdmin
+    // Geänderte Schlüssel beim Verlassen automatisch auf den Server (Admin-Konto) übertragen
+    val before = remember { com.example.sunflix.data.ConfigSync.snapshot(context) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (com.example.sunflix.data.AdminState.isAdmin && com.example.sunflix.data.ConfigSync.snapshot(context) != before) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    runCatching { com.example.sunflix.data.ConfigSync.push(context, client) }
+                }
+            }
+        }
+    }
     var aiModel by remember { mutableStateOf(settings.aiModel) }
 
     Column(Modifier.fillMaxSize()) {
@@ -71,6 +86,7 @@ fun SettingsScreen(
             Card("🧰 Werkzeuge") {
                 OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
                 OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
+                if (isAdmin) {
                 OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
                 OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
                 OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
@@ -78,6 +94,7 @@ fun SettingsScreen(
                 OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
                 OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
                 OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
+                }
             }
 
             Card("Konto") {
@@ -207,7 +224,11 @@ fun SettingsScreen(
                 )
             }
 
-            Card("Seerr (Anfragen)") {
+            if (!isAdmin) SeerrUserCard(settings, store)
+
+            if (isAdmin) AdminSyncCard(client)
+
+            if (isAdmin) Card("Seerr (Anfragen)") {
                 var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
                 var seerrKey by remember { mutableStateOf(settings.seerrKey) }
                 OutlinedTextField(
@@ -234,7 +255,7 @@ fun SettingsScreen(
                 )
             }
 
-            Card("Sonarr · Radarr · SABnzbd") {
+            if (isAdmin) Card("Sonarr · Radarr · SABnzbd") {
                 Text(
                     "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +
                         "Settings → General, bei SABnzbd unter Config → General.",
@@ -249,9 +270,10 @@ fun SettingsScreen(
                     { settings.sabUrl = it }, { settings.sabKey = it })
             }
 
-            Card("🎵 Song-Erkennung · 🍼 Jahrgang") {
+            Card(if (isAdmin) "🎵 Song-Erkennung · 🍼 Jahrgang" else "🍼 Jahrgang") {
                 var audd by remember { mutableStateOf(settings.auddKey) }
                 var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
+                if (isAdmin) {
                 OutlinedTextField(
                     value = audd, onValueChange = { audd = it; settings.auddKey = it },
                     label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
@@ -260,6 +282,7 @@ fun SettingsScreen(
                 Text("Für „🎵 Welcher Song läuft?“ im Pause-Panel des Players.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
+                }
                 OutlinedTextField(
                     value = birth,
                     onValueChange = { v -> birth = v.filter { it.isDigit() }.take(4); settings.birthYear = birth.toIntOrNull() ?: 0 },
@@ -270,7 +293,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Card("KI (OpenRouter)") {
+            if (isAdmin) Card("KI (OpenRouter)") {
                 OutlinedTextField(
                     value = aiKey,
                     onValueChange = { aiKey = it; settings.openRouterKey = it },
@@ -289,7 +312,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "Wird für die KI-Suche gebraucht. Der Schlüssel bleibt nur auf diesem Gerät.",
+                    "Wird für die KI-Suche gebraucht. Wird mit deinem Admin-Konto auf dem Server gesichert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -476,4 +499,82 @@ private fun ServiceFields(
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+/** Admin: Schlüssel mit dem Server abgleichen. */
+@Composable
+private fun AdminSyncCard(client: EmbyClient) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    Card("☁ Schlüssel für alle deine Geräte") {
+        Text(
+            "Du bist Administrator. Seerr-, Sonarr-, Radarr-, SABnzbd-, AudD- und KI-Schlüssel werden in deinem Admin-Konto " +
+                "auf dem Server gesichert. Melde dich auf einem anderen Gerät als Admin an – dort sind sie automatisch da. " +
+                "Andere Benutzer sehen weder die Schlüssel noch die Verwaltung.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    status = runCatching { com.example.sunflix.data.ConfigSync.push(context, client); "✓ Auf dem Server gespeichert" }
+                        .getOrElse { "Fehler: ${it.message}" }
+                }
+            }) { Text("⬆ Hochladen") }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    status = runCatching { "✓ ${com.example.sunflix.data.ConfigSync.pull(context, client)} Werte übernommen – Einstellungen neu öffnen" }
+                        .getOrElse { "Fehler: ${it.message}" }
+                }
+            }) { Text("⬇ Vom Server holen") }
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = SunYellow) }
+    }
+}
+
+/** Normale Benutzer: mit dem eigenen Konto bei Seerr anmelden, um Wünsche zu stellen. */
+@Composable
+private fun SeerrUserCard(settings: Settings, store: SessionStore) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var url by remember { mutableStateOf(settings.seerrUrl) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val loggedIn = settings.seerrCookie.isNotBlank() && settings.seerrCookieUser == com.example.sunflix.data.AdminState.userId
+    Card("🙋 Wünsche (Seerr)") {
+        Text(
+            if (loggedIn) "✓ Du bist bei Seerr angemeldet und kannst dir unter „Entdecken“ Filme und Serien wünschen."
+            else "Melde dich mit deinem ${store.userName ?: ""}-Konto bei Seerr an, um dir Filme und Serien zu wünschen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = url, onValueChange = { url = it; settings.seerrUrl = it },
+            label = { Text("Seerr-Adresse") }, placeholder = { Text("http://192.168.1.10:5055") },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        if (!loggedIn) OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            label = { Text("Dein Passwort (wie bei ${store.userName ?: "Emby"})") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!loggedIn) Button(enabled = !busy && url.isNotBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    status = runCatching {
+                        val cookie = com.example.sunflix.data.SeerrClient.login(url, store.userName ?: "", password)
+                        settings.seerrCookie = cookie
+                        settings.seerrCookieUser = com.example.sunflix.data.AdminState.userId ?: ""
+                        password = ""
+                        "✓ Angemeldet"
+                    }.getOrElse { it.message ?: "Fehler" }
+                    busy = false
+                }
+            }) { Text(if (busy) "Melde an …" else "Anmelden") }
+            else OutlinedButton(onClick = { settings.seerrCookie = ""; status = "Abgemeldet" }) { Text("Abmelden") }
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = SunYellow) }
+    }
 }

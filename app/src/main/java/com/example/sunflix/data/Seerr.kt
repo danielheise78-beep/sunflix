@@ -91,7 +91,7 @@ data class SeerrRequest(
 }
 
 /** Client für Seerr / Overseerr / Jellyseerr. */
-class SeerrClient(baseUrl: String, private val apiKey: String) {
+class SeerrClient(baseUrl: String, private val apiKey: String, private val cookie: String? = null) {
     private val base = baseUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
 
     private suspend fun call(method: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
@@ -100,7 +100,7 @@ class SeerrClient(baseUrl: String, private val apiKey: String) {
             conn.requestMethod = method
             conn.connectTimeout = 10_000
             conn.readTimeout = 20_000
-            conn.setRequestProperty("X-Api-Key", apiKey)
+            if (cookie != null) conn.setRequestProperty("Cookie", cookie) else conn.setRequestProperty("X-Api-Key", apiKey)
             conn.setRequestProperty("Accept", "application/json")
             if (body != null) {
                 conn.doOutput = true
@@ -113,7 +113,8 @@ class SeerrClient(baseUrl: String, private val apiKey: String) {
                 val msg = runCatching { JSONObject(text).optString("message") }.getOrNull()?.ifBlank { null }
                 throw EmbyException(
                     when (code) {
-                        401, 403 -> "Seerr: API-Schlüssel ungültig oder keine Berechtigung"
+                        401 -> if (cookie != null) "Seerr: Anmeldung abgelaufen – bitte in den Einstellungen neu anmelden" else "Seerr: API-Schlüssel ungültig"
+                        403 -> "Seerr: Dafür fehlt dir die Berechtigung"
                         409 -> "Wurde schon angefragt"
                         else -> "Seerr-Fehler ($code)${msg?.let { ": $it" } ?: ""}"
                     }
@@ -228,7 +229,38 @@ class SeerrClient(baseUrl: String, private val apiKey: String) {
     suspend fun decline(requestId: Int) { call("POST", "/request/$requestId/decline") }
 
     companion object {
-        fun fromSettings(s: Settings): SeerrClient? =
-            if (s.seerrUrl.isBlank() || s.seerrKey.isBlank()) null else SeerrClient(s.seerrUrl, s.seerrKey)
+        /** Admins nutzen den API-Schlüssel, alle anderen ihre eigene Seerr-Anmeldung. */
+        fun fromSettings(s: Settings): SeerrClient? {
+            if (s.seerrUrl.isBlank()) return null
+            if (AdminState.isAdmin && s.seerrKey.isNotBlank()) return SeerrClient(s.seerrUrl, s.seerrKey)
+            if (s.seerrCookie.isNotBlank() && s.seerrCookieUser == AdminState.userId) return SeerrClient(s.seerrUrl, "", s.seerrCookie)
+            return null
+        }
+
+        /** Mit dem Emby-/Jellyfin-Konto bei Seerr anmelden. Liefert das Sitzungs-Cookie. */
+        suspend fun login(url: String, username: String, password: String): String = withContext(Dispatchers.IO) {
+            val base = url.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+            val conn = URL("$base/api/v1/auth/jellyfin").openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 20_000
+                conn.instanceFollowRedirects = false
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(JSONObject().put("username", username).put("password", password).toString().toByteArray()) }
+                val code = conn.responseCode
+                if (code !in 200..299) throw EmbyException(
+                    when (code) {
+                        401, 403 -> "Seerr: Benutzer oder Passwort falsch – oder dein Konto ist in Seerr nicht freigeschaltet"
+                        else -> "Seerr-Anmeldung fehlgeschlagen ($code)"
+                    }
+                )
+                conn.headerFields.entries.filter { it.key.equals("Set-Cookie", ignoreCase = true) }
+                    .flatMap { it.value }.map { it.substringBefore(';') }
+                    .firstOrNull { it.startsWith("connect.sid") }
+                    ?: throw EmbyException("Seerr hat keine Sitzung zurückgegeben")
+            } finally { conn.disconnect() }
+        }
     }
 }

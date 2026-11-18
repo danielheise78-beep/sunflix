@@ -70,6 +70,15 @@ class Settings(context: Context) {
         get() = prefs.getString("sabKey", "") ?: ""
         set(v) = prefs.edit { putString("sabKey", v.trim()) }
 
+    /** Seerr-Anmeldung normaler Benutzer (Sitzungs-Cookie, nur für diesen Benutzer) */
+    var seerrCookie: String
+        get() = prefs.getString("seerrCookie", "") ?: ""
+        set(v) = prefs.edit { putString("seerrCookie", v) }
+
+    var seerrCookieUser: String
+        get() = prefs.getString("seerrCookieUser", "") ?: ""
+        set(v) = prefs.edit { putString("seerrCookieUser", v) }
+
     var seerrUrl: String
         get() = prefs.getString("seerrUrl", "") ?: ""
         set(v) = prefs.edit { putString("seerrUrl", v.trim()) }

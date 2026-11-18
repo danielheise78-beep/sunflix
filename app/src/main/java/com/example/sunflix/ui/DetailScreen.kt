@@ -169,7 +169,7 @@ private fun DetailContent(
 
             // Verwaltung (Administrator)
             var editing by remember { mutableStateOf(false) }
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { editing = true }) { Text("✏️ Bearbeiten") }
                 if (onImages != null) {
                     TextButton(onClick = { onImages(item, "Primary") }) { Text("🖼 Cover") }

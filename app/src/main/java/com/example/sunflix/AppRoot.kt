@@ -131,6 +131,16 @@ fun SunflixApp(store: SessionStore) {
 
 @Composable
 private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () -> Unit, onSwitchProfile: () -> Unit) {
+    // Admin-Rechte prüfen; Admins holen ihre Schlüssel (Seerr, Sonarr …) vom Server
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    remember(client) { com.example.sunflix.data.AdminState.init(appContext, client); true }
+    androidx.compose.runtime.LaunchedEffect(client) {
+        runCatching {
+            com.example.sunflix.data.AdminState.refresh(appContext, client)
+            com.example.sunflix.data.ConfigSync.pull(appContext, client)
+        }
+    }
+
     // Reiter in eigener Reihenfolge; „Einstellungen“ bleibt immer sichtbar
     val visibleTabs = com.example.sunflix.data.AppLayout
         .merge(com.example.sunflix.data.AppLayout.tabs, Tab.entries.map { it.name })

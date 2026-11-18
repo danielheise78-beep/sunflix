@@ -80,14 +80,19 @@ fun DiscoverScreen(onOpenLibraryItem: (String) -> Unit, onNavigate: (DiscoverTar
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }) { Text("📋 Anfragen") } }
             item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }) { Text("🤖 KI-Wunschliste") } }
-            item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }) { Text("📥 SABnzbd") } }
-            item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }) { Text("📅 Kalender") } }
-            item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }) { Text("💾 Speicher") } }
+            if (com.example.sunflix.data.AdminState.isAdmin) {
+                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }) { Text("📥 SABnzbd") } }
+                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }) { Text("📅 Kalender") } }
+                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }) { Text("💾 Speicher") } }
+            }
         }
         if (seerr == null) {
             Text(
-                "Trag in den Einstellungen deinen Seerr-Server ein – dann siehst du hier Trends, Beliebtes und " +
-                    "Kinostarts und kannst alles mit einem Tipp anfragen.",
+                if (com.example.sunflix.data.AdminState.isAdmin)
+                    "Trag in den Einstellungen deinen Seerr-Server ein – dann siehst du hier Trends, Beliebtes und " +
+                        "Kinostarts und kannst alles mit einem Tipp anfragen."
+                else "Melde dich in den Einstellungen unter „Wünsche (Seerr)“ mit deinem Konto an – dann kannst du hier " +
+                    "Filme und Serien entdecken und dir wünschen.",
                 Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -158,7 +163,7 @@ fun RequestsScreen(onOpenLibraryItem: (String) -> Unit, onBack: () -> Unit) {
                             actions[r.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = SunYellow) }
                         }
                         when {
-                            r.status == 1 && actions[r.id] == null -> Column {
+                            r.status == 1 && actions[r.id] == null && com.example.sunflix.data.AdminState.isAdmin -> Column {
                                 TextButton(onClick = {
                                     scope.launch { actions[r.id] = runCatching { seerr.approve(r.id); "✓ Freigegeben" }.getOrElse { it.message ?: "Fehler" }; tick++ }
                                 }) { Text("✓") }
