@@ -2,6 +2,7 @@ package com.example.sunflix
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -90,6 +91,7 @@ enum class Tab(val label: String, val icon: String) {
 
 @Composable
 fun SunflixApp(store: SessionStore) {
+    com.example.sunflix.ui.SetupImageLoader()
     // „Wer schaut?“ beim Start, wenn mehrere Profile gespeichert sind
     var picking by remember { mutableStateOf(store.pickerOnStart && store.profiles().size > 1) }
     var addingUser by remember { mutableStateOf(false) }
@@ -350,7 +352,9 @@ private fun screenTransition(sameTab: Boolean, forward: Boolean): androidx.compo
 @Composable
 private fun SideRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit) {
     Column(
-        Modifier.fillMaxHeight().width(84.dp).background(NightSurface).padding(vertical = 12.dp),
+        // Scrollbar, damit auf dem Fernseher alle Reiter erreichbar sind
+        Modifier.fillMaxHeight().width(84.dp).background(NightSurface)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {

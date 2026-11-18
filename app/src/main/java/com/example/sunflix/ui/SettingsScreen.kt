@@ -383,6 +383,11 @@ fun SettingsScreen(
                     }) { Text("📋 Absturzberichte kopieren (${crashes.size})") }
                     TextButton(onClick = { com.example.sunflix.data.CrashReporter.clear() }) { Text("Berichte löschen") }
                 }
+                Text(
+                    "Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
+                        (com.example.sunflix.ui.ImageDiag.lastError?.let { "\nLetzter Bildfehler: $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedButton(onClick = {
                     result = "Prüfe …"
                     scope.launch { result = runCatching { client.testImage() }.getOrElse { "Fehler: ${it.message}" } }
