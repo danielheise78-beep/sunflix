@@ -64,7 +64,9 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Schmales Breitbild-Banner (ca. 2,4 : 1), höchstens 300 dp hoch
-        val height = (maxWidth * 0.42f).coerceIn(170.dp, 300.dp)
+        // …und nie mehr als 40 % der Bildschirmhöhe (wichtig im Querformat am Handy)
+        val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        val height = minOf((maxWidth * 0.42f).coerceIn(170.dp, 300.dp), (screenH * 0.40f).coerceAtLeast(130.dp))
         Crossfade(targetState = items[index % items.size], animationSpec = tween(900), label = "hero") { item ->
             Box(Modifier.fillMaxWidth().height(height)) {
                 AsyncImage(
