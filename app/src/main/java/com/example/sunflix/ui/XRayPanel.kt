@@ -95,6 +95,36 @@ fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit, onSeek: ((L
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            // Gesichtserkennung im Standbild
+            val faces by produceState<Load<List<com.example.sunflix.data.FaceId.Match>>>(Load.Loading, itemId, positionMs) {
+                value = try {
+                    if (!com.example.sunflix.data.FaceId.available(context)) Load.Ok(emptyList())
+                    else {
+                        val cast = client.itemWithPeople(itemId).people.let { own ->
+                            // Bei Folgen auch die Serienbesetzung einbeziehen
+                            val item = client.item(itemId)
+                            if (item.seriesId != null) own + runCatching { client.itemWithPeople(item.seriesId).people }.getOrDefault(emptyList()) else own
+                        }
+                        Load.Ok(com.example.sunflix.data.FaceId.recognize(context, client, cast))
+                    }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { Load.Err(e.message ?: "Fehler") }
+            }
+            val recognized = faces.valueOrNull.orEmpty()
+            when (faces) {
+                is Load.Loading -> if (com.example.sunflix.data.FaceId.available(context)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = SunYellow, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Erkenne Gesichter …", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                }
+                else -> if (recognized.isNotEmpty()) {
+                    Text("📸 Im Bild erkannt", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    recognized.forEach { m ->
+                        PersonRow(client, m.person, "Gesicht erkannt · ${(m.score * 100).toInt().coerceAtMost(99)} %", highlight = true, itemId)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
             when (val s = state) {
                 is Load.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = SunYellow, strokeWidth = 2.dp)
@@ -104,17 +134,18 @@ fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit, onSeek: ((L
                 is Load.Err -> Text(s.message, color = MaterialTheme.colorScheme.error)
                 is Load.Ok -> {
                     val r = s.value
-                    if (r.inScene.isNotEmpty()) {
-                        Text("In dieser Szene", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    val scene = r.inScene.filter { (p, _) -> recognized.none { it.person.id == p.id } }
+                    if (scene.isNotEmpty()) {
+                        Text(if (recognized.isEmpty()) "In dieser Szene" else "Laut Dialog auch dabei", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
-                        r.inScene.forEach { (person, reason) -> PersonRow(client, person, reason, highlight = true, itemId) }
+                        scene.forEach { (person, reason) -> PersonRow(client, person, reason, highlight = true, itemId) }
                         Spacer(Modifier.height(14.dp))
                     }
                     r.note?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                     }
-                    val rest = r.cast.filter { p -> r.inScene.none { it.first.id == p.id } }
+                    val rest = r.cast.filter { p -> r.inScene.none { it.first.id == p.id } && recognized.none { it.person.id == p.id } }
                     if (rest.isNotEmpty()) {
                         Text("Besetzung", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))

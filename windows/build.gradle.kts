@@ -30,7 +30,7 @@ val syncShared by tasks.registering(Sync::class) {
     from(androidSrc) {
         exclude(
             "MainActivity.kt", "widget/**", "player/**",
-            "data/Downloads.kt", "data/Updater.kt", "data/BackgroundSync.kt", "data/Platform.kt",
+            "data/Downloads.kt", "data/Updater.kt", "data/BackgroundSync.kt", "data/Platform.kt", "data/FaceId.kt",
             "ui/Visuals.kt", "ui/Voice.kt", "ui/Splash.kt",
         )
         into("com/example/sunflix")

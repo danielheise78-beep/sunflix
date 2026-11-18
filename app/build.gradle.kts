@@ -78,6 +78,9 @@ android {
 }
 
 dependencies {
+    // X-Ray: Gesichtserkennung auf dem Gerät
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

@@ -192,6 +192,7 @@ class VlcPlayerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         player.attachViews(videoLayout, null, false, false)
+        com.example.sunflix.data.FaceId.grabber = { com.example.sunflix.data.FaceId.grabFrom(videoLayout) }
         player.play()
     }
 
@@ -202,6 +203,7 @@ class VlcPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        com.example.sunflix.data.FaceId.grabber = null
         reporter?.stop(ui.timeMs)
         player.setEventListener(null)
         player.stop()

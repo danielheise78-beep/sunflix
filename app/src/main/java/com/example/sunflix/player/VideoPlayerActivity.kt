@@ -200,6 +200,8 @@ class VideoPlayerActivity : ComponentActivity() {
         }
         setContentView(root)
         this.playerView = playerView
+        // Standbild für die X-Ray-Gesichtserkennung
+        com.example.sunflix.data.FaceId.grabber = { com.example.sunflix.data.FaceId.grabFrom(playerView) }
         playerView.requestFocus()
     }
 
@@ -285,6 +287,7 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        com.example.sunflix.data.FaceId.grabber = null
         player?.let { reporter?.stop(it.currentPosition) }
         player?.release()
         player = null

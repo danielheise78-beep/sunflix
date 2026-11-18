@@ -65,6 +65,15 @@ jobs:
         if: env.HAS_PROJECT == 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      # X-Ray-Gesichtserkennung: FaceNet-Modell (Apache-2.0, shubham0204/FaceRecognition_With_FaceNet_Android)
+      - name: Gesichtsmodell holen
+        if: env.HAS_PROJECT == 'true'
+        run: |
+          mkdir -p app/src/main/assets
+          curl -sSfL -o app/src/main/assets/facenet_512.tflite \
+            https://raw.githubusercontent.com/shubham0204/FaceRecognition_With_FaceNet_Android/master/app/src/main/assets/facenet_512.tflite
+          ls -la app/src/main/assets
+
       - name: App bauen
         if: env.HAS_PROJECT == 'true'
         run: |
