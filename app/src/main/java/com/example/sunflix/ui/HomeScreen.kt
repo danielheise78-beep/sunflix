@@ -129,8 +129,8 @@ private fun BirthYearRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
     val fact by rememberLoad(year) {
         val prefs = context.getSharedPreferences("sunflix_birthyear", android.content.Context.MODE_PRIVATE)
         prefs.getString("fact_$year", null) ?: run {
-            if (settings.openRouterKey.isBlank()) "" else
-                com.example.sunflix.data.AiClient(settings.openRouterKey, settings.aiModel).cinemaYear(year)
+            if (settings.aiKey.isBlank()) "" else
+                com.example.sunflix.data.AiClient.from(settings).cinemaYear(year)
                     .also { t -> prefs.edit().putString("fact_$year", t).apply() }
         }
     }

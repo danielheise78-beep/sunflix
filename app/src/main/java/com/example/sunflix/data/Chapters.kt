@@ -43,7 +43,7 @@ object Chapters {
         runCatching { fromServer(client, item.id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
         if (!allowAi) return emptyList()
         val settings = Settings(context)
-        val ai = AiClient(settings.openRouterKey, settings.aiModel)
+        val ai = AiClient.from(settings)
         val transcript = SceneFinder(client, ai).transcript(item)
         val list = ai.chapters(SceneFinder.titleOf(item), transcript).map { Chapter(it.first, it.second) }
         if (list.isNotEmpty()) save(context, item.id, list)

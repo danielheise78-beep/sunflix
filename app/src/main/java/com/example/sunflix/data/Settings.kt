@@ -136,6 +136,24 @@ class Settings(context: Context) {
         get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_KEY
         set(v) = prefs.edit { putString("openRouterKey", v.trim()) }
 
+    /** KI-Anbieter: openrouter oder anthropic (Claude direkt) */
+    var aiProvider: String
+        get() = prefs.getString("aiProvider", null)?.takeIf { it.isNotBlank() }
+            ?: if (BuildConfig.ANTHROPIC_KEY.isNotBlank() && BuildConfig.OPENROUTER_KEY.isBlank()) "anthropic" else "openrouter"
+        set(v) = prefs.edit { putString("aiProvider", v) }
+
+    var anthropicKey: String
+        get() = prefs.getString("anthropicKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.ANTHROPIC_KEY
+        set(v) = prefs.edit { putString("anthropicKey", v.trim()) }
+
+    var anthropicModel: String
+        get() = prefs.getString("anthropicModel", null)?.takeIf { it.isNotBlank() } ?: "claude-haiku-5-5"
+        set(v) = prefs.edit { putString("anthropicModel", v.trim()) }
+
+    /** Schlüssel und Modell des gewählten Anbieters */
+    val aiKey: String get() = if (aiProvider == "anthropic") anthropicKey else openRouterKey
+    val aiActiveModel: String get() = if (aiProvider == "anthropic") anthropicModel else aiModel
+
     var aiModel: String
         get() = prefs.getString("aiModel", DEFAULT_MODEL) ?: DEFAULT_MODEL
         set(v) = prefs.edit { putString("aiModel", v.trim().ifBlank { DEFAULT_MODEL }) }

@@ -34,7 +34,7 @@ object SubtitleTranslator {
     fun start(context: Context, client: EmbyClient, item: EmbyItem) {
         if (progress.containsKey(item.id)) return
         val settings = Settings(context)
-        val ai = AiClient(settings.openRouterKey, settings.aiModel)
+        val ai = AiClient.from(settings)
         val target = file(context.applicationContext, item.id)
         errors.remove(item.id)
         progress[item.id] = 0f

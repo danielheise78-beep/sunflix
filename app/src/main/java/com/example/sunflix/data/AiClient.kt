@@ -20,10 +20,14 @@ data class AiResult(val answer: String, val items: List<EmbyItem>)
  * KI-Empfehlungen über OpenRouter.
  * Die KI bekommt die eigene Mediathek als kompakte Liste und darf nur daraus wählen.
  */
-class AiClient(private val apiKey: String, private val model: String) {
+class AiClient(private val apiKey: String, private val model: String, private val provider: String = "openrouter") {
 
     companion object {
         private const val ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+        private const val ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages"
+
+        /** Mit dem in den Einstellungen gewählten Anbieter (OpenRouter oder Claude). */
+        fun from(settings: Settings) = AiClient(settings.aiKey, settings.aiActiveModel, settings.aiProvider)
 
         private val SYSTEM_PROMPT = """
             Du bist der Filmberater der Mediathek-App „Sunflix“.
@@ -39,7 +43,7 @@ class AiClient(private val apiKey: String, private val model: String) {
     }
 
     suspend fun recommend(query: String, catalog: List<EmbyItem>): AiResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         if (catalog.isEmpty()) throw EmbyException("Deine Mediathek ist leer")
 
         val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
@@ -74,7 +78,7 @@ class AiClient(private val apiKey: String, private val model: String) {
     /** Szenen-Suche: findet in den Untertiteln die beschriebene Stelle. */
     suspend fun findScene(title: String, transcript: String, description: String): List<SceneHit> =
         withContext(Dispatchers.IO) {
-            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
             val system = """
                 Du hilfst, eine bestimmte Szene in einem Film oder einer Folge zu finden.
                 Du bekommst die Untertitel mit Zeitstempeln [H:MM:SS].
@@ -144,7 +148,7 @@ class AiClient(private val apiKey: String, private val model: String) {
     /** TV-Sender planen: Name, Emoji, Beschreibung und Titel aus der Sammlung. */
     suspend fun planChannels(catalog: List<EmbyItem>): List<Pair<Triple<String, String, String>, List<EmbyItem>>> =
         withContext(Dispatchers.IO) {
-            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel")
+            if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel")
             val system = """
                 Du bist Programmchef eines privaten Fernsehsenders. Du bekommst die Filme und Serien des Nutzers
                 (Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung).
@@ -176,7 +180,7 @@ class AiClient(private val apiKey: String, private val model: String) {
 
     /** Übersetzt Untertitelzeilen ins Deutsche – gleiche Anzahl und Reihenfolge. */
     suspend fun translateLines(title: String, lines: List<String>): List<String> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """
             Du übersetzt Filmuntertitel ins Deutsche. Natürlich, umgangssprachlich wie in einer guten Synchronfassung,
             kurz genug zum Mitlesen. Namen bleiben, Anrede passend (du/Sie) zum Kontext.
@@ -205,7 +209,7 @@ class AiClient(private val apiKey: String, private val model: String) {
 
     /** Lückenfinder: Welche Teile von Filmreihen fehlen in der Sammlung? */
     suspend fun findGaps(movies: List<EmbyItem>): List<Franchise> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """
             Du bist Filmexperte. Du bekommst die Filme einer privaten Sammlung (Nr|Titel (Jahr)|…).
             Finde Filmreihen (Fortsetzungen, Trilogien, Franchises wie Harry Potter, James Bond, Marvel-Reihen,
@@ -247,7 +251,7 @@ class AiClient(private val apiKey: String, private val model: String) {
 
     /** Film-Quiz: 5 Fragen zur Handlung, erzeugt aus den Untertiteln. */
     suspend fun quiz(title: String, transcript: String, difficulty: String): List<QuizQuestion> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """
             Du erstellst ein unterhaltsames Quiz zu einem Film bzw. einer Folge, die der Nutzer gerade gesehen hat.
             Grundlage sind die Untertitel (Zeitstempel ignorieren) und dein Wissen über den Titel.
@@ -279,7 +283,7 @@ class AiClient(private val apiKey: String, private val model: String) {
     /** KI-Wunschliste: passende Titel, die in der Sammlung noch FEHLEN. (Titel, Jahr, Typ movie|tv, Grund) */
     suspend fun wishlist(wish: String, owned: List<EmbyItem>): List<Triple<Pair<String, Int?>, String, String>> =
         withContext(Dispatchers.IO) {
-            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
             val system = """
                 Du bist Filmexperte. Der Nutzer beschreibt, was ihm in seiner Sammlung fehlt oder worauf er Lust hat.
                 Schlage bis zu 15 passende, bereits erschienene Filme oder Serien vor, die NICHT in seiner Sammlung sind.
@@ -308,7 +312,7 @@ class AiClient(private val apiKey: String, private val model: String) {
 
     /** KI-Sammlungen: sinnvolle Sammlungen aus der eigenen Mediathek (Name, Beschreibung, Titel in Reihenfolge). */
     suspend fun planCollections(catalog: List<EmbyItem>): List<Triple<String, String, List<EmbyItem>>> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """
             Du bist Kurator einer privaten Filmsammlung (Nr|Titel (Jahr)|Typ|Genres|…).
             Schlage 6 bis 12 sinnvolle Sammlungen vor: Filmreihen in richtiger Reihenfolge (z. B. „Marvel in Story-Reihenfolge“,
@@ -338,7 +342,7 @@ class AiClient(private val apiKey: String, private val model: String) {
 
     /** Kleiner Helfer: Systemtext + Nutzertext → JSON-Antwort. */
     private suspend fun askJson(system: String, user: String, temperature: Double = 0.3): JSONObject = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val body = JSONObject()
             .put("model", model)
             .put("temperature", temperature)
@@ -420,7 +424,7 @@ class AiClient(private val apiKey: String, private val model: String) {
     /** Schritt 1 der globalen Szenen-Suche: In welchen Titeln kommt die Szene vermutlich vor? */
     suspend fun guessSceneTitles(description: String, catalog: List<EmbyItem>): List<SceneCandidate> =
         withContext(Dispatchers.IO) {
-            if (apiKey.isBlank()) throw EmbyException("Kein OpenRouter-Schlüssel – bitte in den Einstellungen eintragen")
+            if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
             val system = """
                 Du kennst sehr viele Filme und Serien. Der Nutzer beschreibt eine Szene oder ein Zitat.
                 Du bekommst die Liste seiner Filme und Serien (Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung).
@@ -461,7 +465,66 @@ class AiClient(private val apiKey: String, private val model: String) {
         return seconds * 1000
     }
 
-    private fun post(body: JSONObject): String {
+    private fun post(body: JSONObject): String =
+        if (provider == "anthropic") postAnthropic(body) else postOpenRouter(body)
+
+    /** Claude direkt über die Anthropic-API (Messages). */
+    private fun postAnthropic(body: JSONObject): String {
+        val msgs = body.optJSONArray("messages") ?: JSONArray()
+        val system = StringBuilder()
+        val out = JSONArray()
+        for (i in 0 until msgs.length()) {
+            val m = msgs.getJSONObject(i)
+            val role = m.optString("role")
+            val content = m.opt("content")
+            val text = if (content is JSONArray) {
+                (0 until content.length()).joinToString("\n") { content.getJSONObject(it).optString("text") }
+            } else content?.toString() ?: ""
+            if (role == "system") { if (system.isNotEmpty()) system.append("\n\n"); system.append(text) }
+            else out.put(JSONObject().put("role", if (role == "assistant") "assistant" else "user").put("content", text))
+        }
+        val req = JSONObject()
+            .put("model", model)
+            .put("max_tokens", 8192)
+            .put("messages", out)
+        if (system.isNotEmpty()) req.put("system", system.toString())
+        if (body.has("temperature")) req.put("temperature", body.optDouble("temperature").coerceIn(0.0, 1.0))
+
+        val conn = URL(ANTHROPIC_ENDPOINT).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("x-api-key", apiKey)
+            conn.setRequestProperty("anthropic-version", "2023-06-01")
+            conn.outputStream.use { it.write(req.toString().toByteArray()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                val serverMsg = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
+                throw EmbyException(
+                    when {
+                        code == 401 -> "Claude-Schlüssel ungültig"
+                        serverMsg?.contains("credit", true) == true -> "Claude-Guthaben aufgebraucht – in der Anthropic Console aufladen"
+                        code == 404 -> "Claude-Modell „$model“ nicht gefunden"
+                        code == 429 -> "Zu viele Anfragen – kurz warten"
+                        code == 529 -> "Claude ist gerade überlastet – gleich nochmal versuchen"
+                        else -> "KI-Fehler ($code)${serverMsg?.let { ": $it" } ?: ""}"
+                    }
+                )
+            }
+            val content = JSONObject(text).optJSONArray("content") ?: JSONArray()
+            return (0 until content.length()).map { content.getJSONObject(it) }
+                .filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun postOpenRouter(body: JSONObject): String {
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"

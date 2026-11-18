@@ -82,7 +82,7 @@ private fun QuizContent(client: EmbyClient, item: EmbyItem) {
         error = null
         scope.launch {
             try {
-                val ai = AiClient(settings.openRouterKey, settings.aiModel)
+                val ai = AiClient.from(settings)
                 status = "Lese Untertitel …"
                 val transcript = SceneFinder(client, ai).transcript(item)
                 status = "KI denkt sich Fragen aus …"

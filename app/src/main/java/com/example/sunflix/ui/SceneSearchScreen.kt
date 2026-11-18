@@ -82,7 +82,7 @@ private fun SceneSearchContent(client: EmbyClient, item: EmbyItem) {
         hits = emptyList()
         scope.launch {
             try {
-                val finder = SceneFinder(client, AiClient(settings.openRouterKey, settings.aiModel))
+                val finder = SceneFinder(client, AiClient.from(settings))
                 hits = finder.inItem(item, q) { status = it }
                 if (hits.isNotEmpty()) com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.SCENE_FOUND)
             } catch (e: kotlinx.coroutines.CancellationException) {

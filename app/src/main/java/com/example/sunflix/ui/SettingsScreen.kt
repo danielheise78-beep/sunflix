@@ -293,26 +293,61 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            if (isAdmin) Card("KI (OpenRouter)") {
-                OutlinedTextField(
-                    value = aiKey,
-                    onValueChange = { aiKey = it; settings.openRouterKey = it },
-                    label = { Text("API-Schlüssel") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (isAdmin) Card("🤖 KI") {
+                var provider by remember { mutableStateOf(settings.aiProvider) }
+                Choice("Claude (Anthropic) – direkt", provider == "anthropic") { provider = "anthropic"; settings.aiProvider = "anthropic" }
+                Choice("OpenRouter – viele Modelle (Gemini, Claude, GPT …)", provider == "openrouter") { provider = "openrouter"; settings.aiProvider = "openrouter" }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = aiModel,
-                    onValueChange = { aiModel = it; settings.aiModel = it },
-                    label = { Text("Modell") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (provider == "anthropic") {
+                    var key by remember { mutableStateOf(settings.anthropicKey) }
+                    var model by remember { mutableStateOf(settings.anthropicModel) }
+                    OutlinedTextField(
+                        value = key, onValueChange = { key = it; settings.anthropicKey = it },
+                        label = { Text("Claude-API-Schlüssel (sk-ant-…)") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it; settings.anthropicModel = it },
+                        label = { Text("Modell") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("claude-haiku-5-5" to "Haiku (günstig)", "claude-sonnet-5-5" to "Sonnet (klüger)").forEach { (id, label) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = model == id,
+                                onClick = { model = id; settings.anthropicModel = id },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Schlüssel bekommst du unter console.anthropic.com → API Keys (Guthaben nötig, getrennt vom Claude-Abo).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = aiKey,
+                        onValueChange = { aiKey = it; settings.openRouterKey = it },
+                        label = { Text("OpenRouter-Schlüssel") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = aiModel,
+                        onValueChange = { aiModel = it; settings.aiModel = it },
+                        label = { Text("Modell") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Text(
-                    "Wird für die KI-Suche gebraucht. Wird mit deinem Admin-Konto auf dem Server gesichert.",
+                    "Wird mit deinem Admin-Konto auf dem Server gesichert. Andere Benutzer nutzen den in der App eingebauten Schlüssel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -53,10 +53,12 @@ jobs:
         if: env.HAS_PROJECT == 'true'
         env:
           OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
           UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           echo "openrouter.key=$OPENROUTER_KEY" >> local.properties
+          echo "anthropic.key=$ANTHROPIC_KEY" >> local.properties
           echo "github.update.token=$UPDATE_TOKEN" >> local.properties
 
       - name: Android-Lizenzen akzeptieren

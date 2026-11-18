@@ -88,9 +88,9 @@ fun WrappedScreen(client: EmbyClient, onBack: () -> Unit) {
     LaunchedEffect(state) {
         val s = state.valueOrNull ?: return@LaunchedEffect
         val settings = Settings(context)
-        if (s.isEmpty || settings.openRouterKey.isBlank()) return@LaunchedEffect
+        if (s.isEmpty || settings.aiKey.isBlank()) return@LaunchedEffect
         persona = runCatching {
-            AiClient(settings.openRouterKey, settings.aiModel).wrappedPersona(
+            AiClient.from(settings).wrappedPersona(
                 "Jahr ${s.year}: ${s.hours} Stunden, ${s.movies} Filme, ${s.episodes} Serienfolgen. " +
                     "Top-Genres: ${s.topGenres.joinToString { "${it.first} (${it.second})" }}. " +
                     "Top-Serien: ${s.topSeries.joinToString { "${it.first} (${it.third} Folgen)" }}. " +

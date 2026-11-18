@@ -60,7 +60,7 @@ fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit, onSeek: ((L
     val state by produceState<Load<XRayResult>>(Load.Loading, itemId, positionMs) {
         value = try {
             val settings = Settings(context)
-            Load.Ok(XRay(client, AiClient(settings.openRouterKey, settings.aiModel)).at(itemId, positionMs))
+            Load.Ok(XRay(client, AiClient.from(settings)).at(itemId, positionMs))
                 .also { com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.XRAY) }
         } catch (e: CancellationException) {
             throw e

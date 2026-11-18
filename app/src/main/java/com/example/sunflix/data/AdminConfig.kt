@@ -42,6 +42,7 @@ object ConfigSync {
     val KEYS = listOf(
         "seerrUrl", "seerrKey", "sonarrUrl", "sonarrKey", "radarrUrl", "radarrKey",
         "sabUrl", "sabKey", "auddKey", "openRouterKey", "aiModel",
+        "aiProvider", "anthropicKey", "anthropicModel",
     )
 
     private fun settingsPrefs(c: Context) = c.applicationContext.getSharedPreferences("sunflix_settings", Context.MODE_PRIVATE)

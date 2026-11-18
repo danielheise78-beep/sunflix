@@ -353,7 +353,7 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
                 status = "Lese deine Sammlung …"
                 val owned = CatalogCache.get(client)
                 status = "KI sucht passende Titel, die dir fehlen …"
-                val ideas = AiClient(settings.openRouterKey, settings.aiModel).wishlist(wish, owned)
+                val ideas = AiClient.from(settings).wishlist(wish, owned)
                 status = "Gleiche mit Seerr ab …"
                 val found = coroutineScope {
                     ideas.map { (ty, type, reason) -> async { runCatching { seerr.find(ty.first, ty.second, type) }.getOrNull()?.let { it to reason } } }

@@ -38,6 +38,7 @@ android {
         buildConfigField("String", "UPDATE_TOKEN", "\"${localProps.getProperty("github.update.token", "")}\"")
         buildConfigField("String", "GITHUB_REPO", "\"danielheise78-beep/sunflix\"")
         buildConfigField("String", "OPENROUTER_KEY", "\"${localProps.getProperty("openrouter.key", "")}\"")
+        buildConfigField("String", "ANTHROPIC_KEY", "\"${localProps.getProperty("anthropic.key", "")}\"")
     }
 
     // Fester Signaturschlüssel (vom PC übernommen) – so lassen sich GitHub-Builds über die

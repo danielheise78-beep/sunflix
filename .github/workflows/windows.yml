@@ -53,6 +53,7 @@ jobs:
         shell: pwsh
         env:
           OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
           UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
         run: ./gradlew.bat packageMsi createDistributable "-PappVersion=$env:VER" --no-daemon --stacktrace
 

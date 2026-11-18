@@ -75,7 +75,7 @@ fun GapFinderScreen(client: EmbyClient, onBack: () -> Unit) {
                 status = "Lese deine Filme …"
                 val movies = CatalogCache.get(client).filter { it.type == "Movie" }
                 status = "KI sucht Lücken in Filmreihen (${movies.size} Filme) …"
-                val r = AiClient(settings.openRouterKey, settings.aiModel).findGaps(movies)
+                val r = AiClient.from(settings).findGaps(movies)
                     .sortedByDescending { it.owned.size }
                 GapCache.result = r
                 result = r

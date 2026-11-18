@@ -46,9 +46,9 @@ sealed interface VoiceResult {
 /** Sprachbefehl ausführen: „Spiel den Film mit dem Hai“ → spielt direkt; Serien → nächste Folge. */
 suspend fun runVoiceCommand(context: android.content.Context, client: EmbyClient, spoken: String): VoiceResult {
     val settings = Settings(context)
-    if (settings.openRouterKey.isBlank()) return VoiceResult.Search(spoken)
+    if (settings.aiKey.isBlank()) return VoiceResult.Search(spoken)
     val catalog = CatalogCache.get(client)
-    val (action, nr, query) = AiClient(settings.openRouterKey, settings.aiModel).voiceCommand(spoken, catalog)
+    val (action, nr, query) = AiClient.from(settings).voiceCommand(spoken, catalog)
     val item = catalog.getOrNull(nr) ?: return VoiceResult.Search(query.ifBlank { spoken })
     return when (action) {
         "abspielen" -> {

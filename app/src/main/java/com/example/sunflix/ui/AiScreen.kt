@@ -98,7 +98,7 @@ fun AiScreen(
         busy = true
         job = scope.launch {
             try {
-                val ai = AiClient(settings.openRouterKey, settings.aiModel)
+                val ai = AiClient.from(settings)
                 if (sceneMode) {
                     sceneResults = null
                     sceneResults = SceneFinder(client, ai).everywhere(q) { status = it }

@@ -206,7 +206,7 @@ fun CollectionsScreen(client: EmbyClient, onBack: () -> Unit) {
         busy = true; error = null
         scope.launch {
             try {
-                plans = AiClient(settings.openRouterKey, settings.aiModel).planCollections(CatalogCache.get(client).filter { it.type == "Movie" })
+                plans = AiClient.from(settings).planCollections(CatalogCache.get(client).filter { it.type == "Movie" })
                 selected.clear(); plans?.forEach { selected[it.first] = true }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message } finally { busy = false }
         }

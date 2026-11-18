@@ -82,7 +82,7 @@ fun TvScreen(client: EmbyClient) {
         error = null
         scope.launch {
             try {
-                val ai = settings.openRouterKey.takeIf { it.isNotBlank() }?.let { AiClient(it, settings.aiModel) }
+                val ai = settings.aiKey.takeIf { it.isNotBlank() }?.let { AiClient.from(settings) }
                 val built = ChannelBuilder(client, ai).build { status = it }
                 store.save(built)
                 channels = built
