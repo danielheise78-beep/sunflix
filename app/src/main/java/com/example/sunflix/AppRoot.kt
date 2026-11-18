@@ -79,6 +79,7 @@ sealed interface Screen {
 
 enum class Tab(val label: String, val icon: String) {
     Home("Start", "🏠"),
+    Favorites("Favoriten", "⭐"),
     Search("Suche", "🔍"),
     Discover("Entdecken", "🧭"),
     Ai("KI", "✨"),
@@ -225,6 +226,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     )
                     Tab.Tv -> com.example.sunflix.ui.TvScreen(client)
                     Tab.Downloads -> com.example.sunflix.ui.DownloadsScreen()
+                    Tab.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) })
                     Tab.Settings -> SettingsScreen(client, store, onLogout, onSwitchProfile = onSwitchProfile, onServerStatus = { push(Screen.ServerStatus) },
                         onGapFinder = { push(Screen.GapFinder) }, onDoctor = { push(Screen.Doctor) },
                         onLayout = { push(Screen.Layout) }, onAchievements = { push(Screen.Achievements) },

@@ -310,6 +310,20 @@ class EmbyClient(
     suspend fun favorites(): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Episode&SortBy=DateCreated&SortOrder=Descending&Fields=$FIELDS"))
 
+    /** Alle Favoriten des Benutzers, frisch vom Server. */
+    suspend fun favoritesAll(sortBy: String = "SortName", descending: Boolean = false): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Season,Episode,BoxSet,Video" +
+            "&SortBy=$sortBy&SortOrder=${if (descending) "Descending" else "Ascending"}&Fields=$FIELDS"))
+
+    /** Lieblings-Schauspieler (als Favorit markierte Personen). */
+    suspend fun favoritePeople(): List<Person> = runCatching {
+        val arr = JSONObject(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Person&SortBy=SortName"))
+            .optJSONArray("Items") ?: JSONArray()
+        (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+            Person(o.getString("Id"), o.optString("Name"), null, "Actor", o.optJSONObject("ImageTags")?.optString("Primary")?.ifBlank { null })
+        }
+    }.getOrDefault(emptyList())
+
     /** Nächste ungesehene Folge einer Serie. */
     suspend fun nextUp(seriesId: String): EmbyItem? =
         parseItems(call("GET", "/Shows/NextUp?SeriesId=$seriesId&UserId=$userId&Limit=1&Fields=$FIELDS")).firstOrNull()

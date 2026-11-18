@@ -357,7 +357,7 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
             text = { Text(if (item.favorite) "★ Von meiner Liste entfernen" else "☆ Auf meine Liste") },
             onClick = {
                 onDismiss()
-                scope.launch { runCatching { client.setFavorite(item.id, !item.favorite) }
+                scope.launch { runCatching { client.setFavorite(item.id, !item.favorite) }.onSuccess { com.example.sunflix.data.DataRefresh.bump() }
                     .onSuccess { toast(if (item.favorite) "Von der Liste entfernt" else "Auf deiner Liste") } }
             }
         )
