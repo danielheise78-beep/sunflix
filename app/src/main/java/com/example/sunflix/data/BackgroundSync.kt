@@ -186,4 +186,6 @@ object DeepLink {
     var itemId by androidx.compose.runtime.mutableStateOf<String?>(null)
     /** Reiter aus einem App-Kurzbefehl (Search, Ai, Discover, Downloads) */
     var tab by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** Suche öffnen und sofort zuhören (Kurzbefehl „Sprachsuche“) */
+    @Volatile var voice: Boolean = false
 }

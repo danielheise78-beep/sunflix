@@ -310,6 +310,47 @@ class EmbyClient(
     suspend fun favorites(): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Episode&SortBy=DateCreated&SortOrder=Descending&Fields=$FIELDS"))
 
+    /** Alle Genres der Mediathek (für die Sprachsuche). */
+    suspend fun genres(): List<String> = runCatching {
+        val arr = JSONObject(call("GET", "/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=Movie,Series&SortBy=SortName"))
+            .optJSONArray("Items") ?: JSONArray()
+        (0 until arr.length()).map { arr.getJSONObject(it).optString("Name") }.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    /** Personen-Id zu einem Namen (Schauspieler, Regie). */
+    suspend fun personId(name: String): String? = runCatching {
+        val arr = JSONObject(call("GET", "/Persons?UserId=$userId&SearchTerm=${URLEncoder.encode(name, "UTF-8")}&Limit=1"))
+            .optJSONArray("Items") ?: JSONArray()
+        arr.optJSONObject(0)?.optString("Id")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    /** Gefilterte Suche (Sprachsuche): Typ, Genres, Jahre, Person, Bewertung, ungesehen, Sortierung. */
+    suspend fun query(intent: VoiceIntent): List<EmbyItem> {
+        val types = intent.type ?: "Movie,Series"
+        val params = buildList {
+            add("Recursive=true"); add("IncludeItemTypes=$types")
+            if (intent.genres.isNotEmpty()) add("Genres=" + URLEncoder.encode(intent.genres.joinToString("|"), "UTF-8"))
+            val from = intent.yearFrom; val to = intent.yearTo ?: intent.yearFrom
+            if (from != null && to != null && to >= from && to - from <= 60) add("Years=" + (from..to).joinToString(","))
+            intent.person?.let { n -> personId(n)?.let { add("PersonIds=$it") } }
+            intent.minRating?.let { add("MinCommunityRating=$it") }
+            if (intent.unwatched) add("IsPlayed=false")
+            add(
+                when (intent.sort) {
+                    "bewertung" -> "SortBy=CommunityRating,SortName&SortOrder=Descending"
+                    "neu" -> "SortBy=DateCreated,SortName&SortOrder=Descending"
+                    "jahr" -> "SortBy=ProductionYear,SortName&SortOrder=Descending"
+                    "zufall" -> "SortBy=Random"
+                    "name" -> "SortBy=SortName&SortOrder=Ascending"
+                    else -> "SortBy=CommunityRating,SortName&SortOrder=Descending"
+                }
+            )
+            add("Limit=200"); add("Fields=$FIELDS")
+        }
+        val list = parseItems(call("GET", "/Users/$userId/Items?" + params.joinToString("&")))
+        return intent.maxMinutes?.let { max -> list.filter { (it.runtimeMinutes ?: 0) in 1..max } } ?: list
+    }
+
     /** Alle Favoriten des Benutzers, frisch vom Server. */
     suspend fun favoritesAll(sortBy: String = "SortName", descending: Boolean = false): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Season,Episode,BoxSet,Video" +

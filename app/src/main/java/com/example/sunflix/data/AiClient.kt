@@ -11,6 +11,25 @@ import java.net.URL
 data class QuizQuestion(val question: String, val answers: List<String>, val correct: Int, val explanation: String)
 
 /** Ein Fundort der Szenen-Suche. */
+/** Verstandene Sprachsuche */
+data class VoiceIntent(
+    val action: String,
+    val index: Int?,
+    val type: String? = null,
+    val genres: List<String> = emptyList(),
+    val yearFrom: Int? = null,
+    val yearTo: Int? = null,
+    val person: String? = null,
+    val maxMinutes: Int? = null,
+    val minRating: Double? = null,
+    val unwatched: Boolean = false,
+    val sort: String? = null,
+    val scene: String? = null,
+    val externalTitle: String? = null,
+    val query: String = "",
+    val heading: String = "",
+)
+
 data class SceneHit(val positionMs: Long, val description: String, val confident: Boolean)
 
 /** Ergebnis der KI: kurze Antwort + empfohlene Titel aus der eigenen Mediathek. */
@@ -442,6 +461,57 @@ class AiClient(private val apiKey: String, private val model: String, private va
         return Triple(if (nr < 0 && action != "suchen") "suchen" else action, nr, json.optString("suchbegriff", spoken))
     }
 
+    /** Sprachsuche: versteht natürliche Sätze und macht daraus eine Aktion oder einen Filter. */
+    suspend fun voiceQuery(spoken: String, catalog: List<EmbyItem>, genres: List<String>): VoiceIntent {
+        val listing = catalog.mapIndexed { i, item -> describe(i, item) }.joinToString("\n")
+        val o = askJson(
+            """
+            Du bist die Sprachsuche einer Film-App. Du bekommst die Mediathek (Nr|Titel (Jahr)|Typ|Genres|Laufzeit|Bewertung),
+            die vorhandenen Genres und einen gesprochenen Satz (Spracherkennung, kann Hör- und Schreibfehler enthalten –
+            z. B. „Breaking Bät“ = Breaking Bad). Entscheide, was der Nutzer will, und antworte NUR mit JSON:
+            {
+              "aktion": "abspielen" | "zeigen" | "filtern" | "szene" | "anfragen" | "suchen",
+              "nr": Nummer aus der Liste (bei abspielen/zeigen),
+              "filter": {"typ": "Movie"|"Series"|"Episode"|"alle", "genres": [nur exakt aus der Genre-Liste],
+                         "jahr_von": Zahl, "jahr_bis": Zahl, "person": "Schauspieler/Regie", "max_minuten": Zahl,
+                         "min_bewertung": Zahl (0–10), "ungesehen": true/false, "sortierung": "bewertung"|"neu"|"jahr"|"zufall"|"name"},
+              "szene": "Beschreibung der gesuchten Szene/des Zitats",
+              "titel": "Titel, der NICHT in der Mediathek ist (zum Anfragen)",
+              "suchbegriff": "kurzer Suchbegriff",
+              "ueberschrift": "kurze deutsche Überschrift, z. B. Komödien aus den 90ern"
+            }
+            Regeln:
+            - „spiel/starte/schau X (weiter)“ und X eindeutig in der Liste → abspielen
+            - ein bestimmter Titel ohne Abspielwunsch → zeigen
+            - Eigenschaften (Genre, Jahrzehnt, Schauspieler, Länge, Bewertung, ungesehen, „etwas Lustiges“) → filtern; nur gesetzte Felder angeben
+            - „die Szene/Folge wo …“, Zitate → szene
+            - Titel, den es nicht in der Liste gibt („ich will Dune 3 sehen“) → anfragen
+            - sonst → suchen
+            Nutze dein Filmwissen (z. B. „der Film mit dem Hai“ = Der weiße Hai, „Neunziger“ = 1990–1999).
+            """.trimIndent(),
+            "LISTE:\n$listing\n\nGENRES: ${genres.joinToString(", ")}\n\nBEFEHL: $spoken",
+            temperature = 0.1,
+        )
+        val f = o.optJSONObject("filter")
+        return VoiceIntent(
+            action = o.optString("aktion", "suchen"),
+            index = o.optInt("nr", -1).takeIf { it in catalog.indices },
+            type = f?.optString("typ")?.takeIf { it in setOf("Movie", "Series", "Episode") },
+            genres = f?.optJSONArray("genres")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filter { it in genres },
+            yearFrom = f?.optInt("jahr_von", 0)?.takeIf { it > 1800 },
+            yearTo = f?.optInt("jahr_bis", 0)?.takeIf { it > 1800 },
+            person = f?.optString("person")?.takeIf { it.isNotBlank() },
+            maxMinutes = f?.optInt("max_minuten", 0)?.takeIf { it > 0 },
+            minRating = f?.optDouble("min_bewertung")?.takeIf { !it.isNaN() && it > 0 },
+            unwatched = f?.optBoolean("ungesehen") ?: false,
+            sort = f?.optString("sortierung")?.takeIf { it.isNotBlank() },
+            scene = o.optString("szene").takeIf { it.isNotBlank() },
+            externalTitle = o.optString("titel").takeIf { it.isNotBlank() },
+            query = o.optString("suchbegriff").ifBlank { spoken },
+            heading = o.optString("ueberschrift").ifBlank { spoken },
+        )
+    }
+
     /** Ein kurzer Absatz: Was war im Kino-Jahr X los? */
     suspend fun cinemaYear(year: Int): String = askJson(
         """
@@ -578,7 +648,7 @@ class AiClient(private val apiKey: String, private val model: String, private va
             val m = messages.getJSONObject(i)
             val content = m.opt("content")
             if (!marked && m.optString("role") == "user" && content is String && content.length > 2000) {
-                val cut = Regex("""\n\n(ANFRAGE|WUNSCH|SZENE): """).findAll(content).lastOrNull()?.range?.first
+                val cut = Regex("""\n\n(ANFRAGE|WUNSCH|SZENE|BEFEHL): """).findAll(content).lastOrNull()?.range?.first
                 val blocks = if (cut != null && cut > 0)
                     JSONArray().put(cachedBlock(content.substring(0, cut))).put(plainBlock(content.substring(cut)))
                 else JSONArray().put(cachedBlock(content))

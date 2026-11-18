@@ -23,6 +23,7 @@ fun HomeScreen(
     onOpen: (EmbyItem) -> Unit,
     onSwitchProfile: (() -> Unit)? = null,
     profileName: String = "",
+    onVoice: (() -> Unit)? = null,
     onAchievements: (() -> Unit)? = null,
     onWrapped: (() -> Unit)? = null,
 ) {
@@ -34,6 +35,9 @@ fun HomeScreen(
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "Sunflix") {
+            // Sprachsuche direkt von der Startseite
+            if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
+                androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
             if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
                 Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
             }

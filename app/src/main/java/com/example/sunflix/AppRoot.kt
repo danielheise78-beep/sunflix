@@ -216,7 +216,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     Tab.Home -> HomeScreen(
                         client, open, onSwitchProfile = onSwitchProfile, profileName = store.userName,
                         onAchievements = { push(Screen.Achievements) },
-                        onWrapped = { push(Screen.Wrapped) }
+                        onWrapped = { push(Screen.Wrapped) },
+                        onVoice = { com.example.sunflix.data.DeepLink.voice = true; com.example.sunflix.data.DeepLink.tab = Tab.Search.name }
                     )
                     Tab.Search -> SearchScreen(client, open, onBack = null)
                     Tab.Ai -> AiScreen(client, open)

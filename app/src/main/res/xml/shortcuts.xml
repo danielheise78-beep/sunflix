@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="voice" android:enabled="true"
+        android:icon="@drawable/ic_stat_sunflix"
+        android:shortcutShortLabel="@string/sc_voice" android:shortcutLongLabel="@string/sc_voice">
+        <intent android:action="com.example.sunflix.SHORTCUT"
+            android:targetPackage="com.example.sunflix" android:targetClass="com.example.sunflix.MainActivity">
+            <extra android:name="tab" android:value="Search" />
+            <extra android:name="voice" android:value="true" />
+        </intent>
+    </shortcut>
     <shortcut android:shortcutId="search" android:enabled="true"
         android:icon="@drawable/ic_stat_sunflix"
         android:shortcutShortLabel="@string/sc_search" android:shortcutLongLabel="@string/sc_search">

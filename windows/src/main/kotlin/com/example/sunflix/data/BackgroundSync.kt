@@ -95,6 +95,8 @@ object BackgroundSync {
 object DeepLink {
     var itemId by androidx.compose.runtime.mutableStateOf<String?>(null)
     var tab by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** Suche öffnen und sofort zuhören (Kurzbefehl „Sprachsuche“) */
+    @Volatile var voice: Boolean = false
     /** Fenster nach vorne holen (Klick auf Windows-Meldung) */
     var bringToFront: (() -> Unit)? = null
 }

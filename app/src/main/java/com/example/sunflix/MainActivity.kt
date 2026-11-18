@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_OPEN_ITEM)?.let { com.example.sunflix.data.DeepLink.itemId = it }
         intent.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
+        if (intent.getStringExtra("voice") == "true") com.example.sunflix.data.DeepLink.voice = true
     }
 
     /** Netzwechsel (WLAN ↔ Mobilfunk): passende Server-Adresse neu wählen */
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
         watchNetwork()
         intent?.getStringExtra(EXTRA_OPEN_ITEM)?.let { com.example.sunflix.data.DeepLink.itemId = it }
         intent?.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
+        if (intent?.getStringExtra("voice") == "true") com.example.sunflix.data.DeepLink.voice = true
         val showSplash = savedInstanceState == null && com.example.sunflix.data.Settings(this).startAnimation
         // Hintergrund-Job für neue Filme + Widget
         com.example.sunflix.data.BackgroundSync.schedule(this)
