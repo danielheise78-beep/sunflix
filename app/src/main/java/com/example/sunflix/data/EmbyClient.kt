@@ -59,7 +59,24 @@ class EmbyClient(
         "MediaBrowser Client=\"Sunflix\", Device=\"Android\", DeviceId=\"$deviceId\", Version=\"2.0\"" +
             (token?.let { ", Token=\"$it\"" } ?: "")
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): String =
+    /**
+     * Anfrage an den Server. Ist er unter der aktuellen Adresse nicht erreichbar (z. B. Name nicht
+     * auflösbar, weil man gerade zu Hause/unterwegs ist), wird die Adresse neu gewählt und es noch
+     * einmal versucht.
+     */
+    private suspend fun call(method: String, path: String, body: JSONObject? = null): String = try {
+        callOnce(method, path, body)
+    } catch (e: java.io.IOException) {
+        if (cacheOnly) throw e
+        val switched = runCatching { ServerAddress.recover(baseUrl) }.getOrDefault(false)
+        if (switched) callOnce(method, path, body)
+        else throw EmbyException(
+            "Server nicht erreichbar (${runCatching { URL(ServerAddress.map(baseUrl)).host }.getOrDefault(baseUrl)}) – " +
+                "Internet/WLAN prüfen oder unter Einstellungen → Verbindung eine zweite Adresse eintragen"
+        )
+    }
+
+    private suspend fun callOnce(method: String, path: String, body: JSONObject? = null): String =
         withContext(Dispatchers.IO) {
             val cacheKey = "$baseUrl|$userId|$path"
             if (cacheOnly) return@withContext HttpCache.get(cacheKey) ?: throw EmbyException("Nicht zwischengespeichert")

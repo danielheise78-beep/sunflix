@@ -26,6 +26,17 @@ object ServerAddress {
     var status by mutableStateOf<String?>(null)
         private set
 
+    @Volatile var appContext: Context? = null
+    @Volatile private var lastRecover = 0L
+
+    /** Nach einem Verbindungsfehler: Adresse neu wählen (höchstens alle 20 Sekunden). true = gewechselt */
+    suspend fun recover(base: String): Boolean {
+        val ctx = appContext ?: return false
+        if (System.currentTimeMillis() - lastRecover < 20_000) return false
+        lastRecover = System.currentTimeMillis()
+        return check(ctx, base).also { if (it) DataRefresh.bump() }
+    }
+
     /** Adresse, die tatsächlich benutzt wird */
     fun map(base: String): String = active[base] ?: base
 
@@ -148,7 +159,10 @@ object NetSpeed {
 object HttpCache {
     @Volatile var dir: java.io.File? = null
 
-    fun init(context: Context) { dir = java.io.File(context.cacheDir, "http").apply { mkdirs() } }
+    fun init(context: Context) {
+        dir = java.io.File(context.cacheDir, "http").apply { mkdirs() }
+        ServerAddress.appContext = context.applicationContext
+    }
 
     private fun file(key: String): java.io.File? = dir?.let {
         val h = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { b -> "%02x".format(b) }
