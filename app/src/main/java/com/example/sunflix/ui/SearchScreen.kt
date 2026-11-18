@@ -145,11 +145,15 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                 query.isBlank() && !VoiceState.listening && voiceStatus == null -> VoiceExamples(onPick = { understand(it) })
                 else -> result?.let { state ->
                     LoadView(state) { list ->
-                        if (list.isEmpty()) {
-                            Text("Nicht in deiner Sammlung.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            // Gibt es den Titel bei Seerr? Dann direkt anfragen
-                            SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) })
-                        } else ItemGrid(list, client, onOpen)
+                        Column {
+                            if (list.isEmpty()) Text("Nicht in deiner Sammlung.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Immer auch bei Seerr suchen: was noch fehlt, kann direkt angefragt werden
+                            SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) }, hideAvailable = list.isNotEmpty())
+                            if (list.isNotEmpty()) {
+                                Text("In deiner Sammlung", Modifier.padding(start = 16.dp, top = 8.dp), fontWeight = FontWeight.SemiBold)
+                                ItemGrid(list, client, onOpen)
+                            }
+                        }
                     }
                 }
             }
@@ -270,12 +274,13 @@ private fun SceneResultList(client: EmbyClient, results: List<com.example.sunfli
 
 /** Treffer aus Seerr, wenn die eigene Sammlung nichts hat – mit „Anfragen“. */
 @Composable
-private fun SeerrSuggestions(query: String, onOpenLibraryItem: (String) -> Unit) {
+private fun SeerrSuggestions(query: String, onOpenLibraryItem: (String) -> Unit, hideAvailable: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val seerr = remember { com.example.sunflix.data.SeerrClient.fromSettings(com.example.sunflix.data.Settings(context)) } ?: return
     val hits by rememberLoad(query) { seerr.search(query).take(12) }
     var selected by remember { mutableStateOf<com.example.sunflix.data.SeerrMedia?>(null) }
-    val list = hits.valueOrNull.orEmpty()
-    if (list.isNotEmpty()) SeerrRow("Bei Seerr anfragen", list) { selected = it }
+    // Schon vorhandene Titel ausblenden, wenn sie oben in der Sammlung stehen
+    val list = hits.valueOrNull.orEmpty().filter { !hideAvailable || !it.available }
+    if (list.isNotEmpty()) SeerrRow(if (hideAvailable) "🙋 Noch nicht da – bei Seerr anfragen" else "🙋 Bei Seerr anfragen", list) { selected = it }
     selected?.let { m -> SeerrDetailDialog(seerr, m, onOpenLibraryItem) { selected = null } }
 }
