@@ -134,8 +134,12 @@ fun SunflixApp(store: SessionStore) {
 private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () -> Unit, onSwitchProfile: () -> Unit) {
     // Admin-Rechte prüfen; Admins holen ihre Schlüssel (Seerr, Sonarr …) vom Server
     val appContext = androidx.compose.ui.platform.LocalContext.current
-    remember(client) { com.example.sunflix.data.AdminState.init(appContext, client); true }
+    remember(client) { com.example.sunflix.data.AdminState.init(appContext, client); com.example.sunflix.data.HttpCache.init(appContext); true }
+    com.example.sunflix.ui.CrashDialog()
     androidx.compose.runtime.LaunchedEffect(client) {
+        com.example.sunflix.data.HttpCache.init(appContext)
+        // Lokale oder externe Adresse? Ggf. Server wecken
+        runCatching { if (com.example.sunflix.data.ServerAddress.check(appContext, client.baseUrl)) com.example.sunflix.data.DataRefresh.bump() }
         runCatching {
             com.example.sunflix.data.AdminState.refresh(appContext, client)
             com.example.sunflix.data.ConfigSync.pull(appContext, client)

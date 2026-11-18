@@ -28,11 +28,16 @@ class EmbyClient(
     private val deviceId: String,
     val userId: String? = null,
     val token: String? = null,
+    /** true = nur aus dem Zwischenspeicher lesen (für den Sofortstart) */
+    private val cacheOnly: Boolean = false,
 ) {
+    /** Kopie, die ausschließlich gespeicherte Antworten liefert */
+    fun offline() = EmbyClient(baseUrl, deviceId, userId, token, cacheOnly = true)
+
     val baseUrl: String = normalize(serverUrl)
     /** true = Jellyfin-Server (wird beim ersten Aufruf erkannt und gespeichert) */
     val isJellyfin: Boolean get() = ServerKind.isJellyfin(baseUrl) == true
-    private val api: String get() = if (isJellyfin) baseUrl else "$baseUrl/emby"
+    private val api: String get() = ServerAddress.map(baseUrl).let { if (isJellyfin) it else "$it/emby" }
     /** Schlüssel-Parameter für Links (Bilder, Streams) */
     private val keyName: String get() = if (isJellyfin) "ApiKey" else "api_key"
 
@@ -56,7 +61,9 @@ class EmbyClient(
 
     private suspend fun call(method: String, path: String, body: JSONObject? = null): String =
         withContext(Dispatchers.IO) {
-            if (ServerKind.isJellyfin(baseUrl) == null) ServerKind.detect(baseUrl)
+            val cacheKey = "$baseUrl|$userId|$path"
+            if (cacheOnly) return@withContext HttpCache.get(cacheKey) ?: throw EmbyException("Nicht zwischengespeichert")
+            if (ServerKind.isJellyfin(baseUrl) == null) ServerKind.detect(baseUrl, ServerAddress.map(baseUrl))
             val conn = URL(api + path).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = method
@@ -85,6 +92,7 @@ class EmbyClient(
                     )
                 }
                 conn.inputStream.bufferedReader().use { it.readText() }
+                    .also { if (method == "GET") HttpCache.put(cacheKey, it) }
             } finally {
                 conn.disconnect()
             }
@@ -231,6 +239,36 @@ class EmbyClient(
         call(if (played) "POST" else "DELETE", "/Users/$userId/PlayedItems/$itemId", if (played) JSONObject() else null)
     }
 
+    /**
+     * Nächste Folge vorbereiten: Infos laden und die ersten Megabytes anfordern –
+     * so ist die Festplatte wach und der Start geht schneller.
+     */
+    suspend fun warmUp(item: EmbyItem) = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = mediaSource(item.id)
+            val c = URL(directStreamUrl(item, src)).openConnection() as HttpURLConnection
+            c.setRequestProperty("Range", "bytes=0-16777215")
+            c.connectTimeout = 8000; c.readTimeout = 20000
+            try {
+                val buf = ByteArray(64 * 1024)
+                c.inputStream.use { input -> while (input.read(buf) >= 0) Unit }
+            } finally { c.disconnect() }
+        }
+    }
+
+    /** Geschwindigkeitstest: lädt Testdaten vom Server, liefert die gelesenen Bytes. */
+    suspend fun bitrateTest(size: Int): Long = withContext(Dispatchers.IO) {
+        val c = URL("$api/Playback/BitrateTest?Size=$size&$keyName=$token").openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 20000
+        try {
+            if (c.responseCode !in 200..299) throw EmbyException("Messung fehlgeschlagen (${c.responseCode})")
+            var total = 0L
+            val buf = ByteArray(64 * 1024)
+            c.inputStream.use { input -> while (true) { val n = input.read(buf); if (n < 0) break; total += n } }
+            total
+        } finally { c.disconnect() }
+    }
+
     /** Aus „Weiterschauen“ entfernen (gespeicherte Position löschen). */
     suspend fun removeFromResume(itemId: String) {
         // Emby 4.7+: eigener Befehl dafür
@@ -264,9 +302,25 @@ class EmbyClient(
     suspend fun mediaSource(itemId: String): MediaSourceInfo? = runCatching {
         val o = JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources"))
         val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return@runCatching null
+        val streams = src.optJSONArray("MediaStreams")
+        val all = (0 until (streams?.length() ?: 0)).map { streams!!.getJSONObject(it) }
+        val video = all.firstOrNull { it.optString("Type") == "Video" }
+        val audio = all.filter { it.optString("Type") == "Audio" }.let { list -> list.firstOrNull { it.optBoolean("IsDefault") } ?: list.firstOrNull() }
         MediaSourceInfo(
             id = src.str("Id") ?: itemId,
             container = src.str("Container")?.substringBefore(',')?.lowercase(),
+            bitrate = src.optLong("Bitrate").takeIf { it > 0 },
+            videoCodec = video?.str("Codec")?.lowercase(),
+            videoProfile = video?.str("Profile"),
+            bitDepth = video?.optInt("BitDepth")?.takeIf { it > 0 },
+            width = video?.optInt("Width")?.takeIf { it > 0 },
+            height = video?.optInt("Height")?.takeIf { it > 0 },
+            fps = (video?.optDouble("RealFrameRate")?.takeIf { !it.isNaN() && it > 0 }
+                ?: video?.optDouble("AverageFrameRate")?.takeIf { !it.isNaN() && it > 0 })?.toFloat(),
+            videoRange = video?.str("VideoRange") ?: video?.str("VideoRangeType"),
+            audioCodec = audio?.str("Codec")?.lowercase(),
+            audioChannels = audio?.optInt("Channels")?.takeIf { it > 0 },
+            audioProfile = audio?.str("Profile"),
         )
     }.getOrNull()
 
@@ -423,7 +477,24 @@ enum class SortOption(val label: String, val apiValue: String, val defaultDescen
 }
 
 /** Medienquelle eines Titels. */
-data class MediaSourceInfo(val id: String, val container: String?)
+data class MediaSourceInfo(
+    val id: String,
+    val container: String?,
+    val bitrate: Long? = null,
+    val videoCodec: String? = null,
+    val videoProfile: String? = null,
+    val bitDepth: Int? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val fps: Float? = null,
+    val videoRange: String? = null,
+    val audioCodec: String? = null,
+    val audioChannels: Int? = null,
+    val audioProfile: String? = null,
+) {
+    val isHdr: Boolean get() = videoRange?.let { it.contains("HDR", true) || it.contains("DOVI", true) || it.contains("HLG", true) } == true
+    val isDolbyVision: Boolean get() = videoRange?.contains("DOVI", true) == true || videoProfile?.contains("dolby", true) == true
+}
 
 /** Zähler zum Neuladen von Listen nach Änderungen (z. B. aus Weiterschauen entfernt). */
 object DataRefresh {

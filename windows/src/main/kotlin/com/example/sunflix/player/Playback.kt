@@ -80,14 +80,16 @@ object Playback {
         scope.launch {
             try {
                 val sub = subtitleFor(context, client, item)
+                val source = if (local == null) client.mediaSource(item.id) else null
+                val bitrate = if (local == null) com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source) else 0
                 val url = when {
                     local != null -> File(local).toURI().toString()
                     item.isDiscFolder -> {
                         Toast.makeText(context, "Menüs nur bei ISO oder mit Pfad-Ersetzung – Hauptfilm wird abgespielt", Toast.LENGTH_LONG).show()
                         client.hlsUrl(item, 20_000_000, client.mediaSource(item.id))
                     }
-                    Settings(context).maxBitrate > 0 -> client.hlsUrl(item, Settings(context).maxBitrate, client.mediaSource(item.id))
-                    else -> client.directStreamUrl(item, client.mediaSource(item.id))
+                    bitrate > 0 -> client.hlsUrl(item, bitrate, source)
+                    else -> client.directStreamUrl(item, source)
                 }
                 current = PlayRequest(url, title, item.id, startMs, subtitleFile = sub, options = langs)
             } catch (e: Exception) {

@@ -22,9 +22,9 @@ object ServerKind {
     fun isJellyfin(base: String): Boolean? = cache[base]
 
     /** Fragt den Server einmalig (ohne Anmeldung) nach seinem Produktnamen. Blockierend – nur im Hintergrund aufrufen. */
-    fun detect(base: String): Boolean {
+    fun detect(base: String, probe: String = base): Boolean {
         cache[base]?.let { return it }
-        val jellyfin = listOf("$base/System/Info/Public", "$base/emby/System/Info/Public").firstNotNullOfOrNull { url ->
+        val jellyfin = listOf("$probe/System/Info/Public", "$probe/emby/System/Info/Public").firstNotNullOfOrNull { url ->
             runCatching {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 8_000; c.readTimeout = 8_000

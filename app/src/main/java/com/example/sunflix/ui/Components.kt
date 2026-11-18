@@ -114,6 +114,25 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> 
         }
     }
 
+/**
+ * Zeigt sofort den zuletzt gespeicherten Stand (falls vorhanden) und lädt im Hintergrund frisch.
+ */
+@Composable
+fun <T> rememberCachedLoad(vararg keys: Any?, cached: suspend () -> T, block: suspend () -> T): State<Load<T>> =
+    produceState<Load<T>>(Load.Loading, *keys) {
+        var have = false
+        runCatching { cached() }.getOrNull()?.let { v ->
+            if (!(v is Collection<*> && v.isEmpty())) { value = Load.Ok(v); have = true }
+        }
+        try {
+            value = Load.Ok(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!have) value = Load.Err(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
 @Composable
 fun <T> LoadView(state: Load<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     when (state) {

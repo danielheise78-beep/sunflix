@@ -66,6 +66,46 @@ class VideoPlayerActivity : ComponentActivity() {
     private var playerView: PlayerView? = null
     private var seriesId: String? = null
 
+    private var controlsShown by androidx.compose.runtime.mutableStateOf(false)
+    private var droppedFrames = 0
+
+    @OptIn(UnstableApi::class)
+    private fun addDroppedFrameCounter(exo: ExoPlayer) {
+        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                this@VideoPlayerActivity.droppedFrames += droppedFrames
+            }
+        })
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun statsLines(exo: ExoPlayer, url: String): List<String> {
+        val v = exo.videoFormat
+        val a = exo.audioFormat
+        val hdr = when (v?.colorInfo?.colorTransfer) {
+            androidx.media3.common.C.COLOR_TRANSFER_ST2084 -> " · HDR10/DV"
+            androidx.media3.common.C.COLOR_TRANSFER_HLG -> " · HLG"
+            else -> ""
+        }
+        val mode = when {
+            url.contains("master.m3u8") -> "vom Server umgewandelt (HLS)"
+            url.startsWith("file:") -> "heruntergeladene Datei"
+            else -> "direkt (keine Umwandlung)"
+        }
+        val net = runCatching { androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(this).bitrateEstimate }.getOrDefault(0L)
+        return listOf(
+            "Wiedergabe: $mode",
+            "Video: ${com.example.sunflix.ui.prettyCodec(v?.sampleMimeType)} ${v?.width ?: "?"}×${v?.height ?: "?"} @ ${"%.3f".format(java.util.Locale.GERMANY, v?.frameRate ?: 0f)} fps$hdr",
+            "Decoder: ${v?.codecs ?: "–"}",
+            "Ton: ${com.example.sunflix.ui.prettyCodec(a?.sampleMimeType)} · ${a?.channelCount ?: "?"} Kanäle · ${a?.sampleRate ?: "?"} Hz",
+            "Bitrate: " + ((v?.bitrate ?: -1).takeIf { it > 0 }?.let { "%.1f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) } ?: "unbekannt"),
+            "Puffer: ${exo.totalBufferedDuration / 1000} s",
+            "Verworfene Bilder: $droppedFrames",
+            "Netz (geschätzt): " + (if (net > 0) "%.1f Mbit/s".format(java.util.Locale.GERMANY, net / 1e6) else "–"),
+            "Bildschirm: ${"%.2f".format(java.util.Locale.GERMANY, DisplayModes.refreshRate(this))} Hz",
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.sunflix.ui.theme.SkinState.setting = com.example.sunflix.data.Settings(this).skin
@@ -109,6 +149,10 @@ class VideoPlayerActivity : ComponentActivity() {
                     exo.currentPosition else null
             }
 
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                exo.videoFormat?.frameRate?.takeIf { it > 0 }?.let { DisplayModes.match(this@VideoPlayerActivity, it) }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     // TV-Sender: nahtlos mit der nächsten Sendung weiter
@@ -117,6 +161,8 @@ class VideoPlayerActivity : ComponentActivity() {
                 }
             }
         })
+
+        addDroppedFrameCounter(exo)
 
         // Bevorzugte Ton- und Untertitelsprache aus den Einstellungen
         val prefs = com.example.sunflix.data.Settings(this)
@@ -198,6 +244,23 @@ class VideoPlayerActivity : ComponentActivity() {
                 seriesId = runCatching { com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.item(itemId)?.seriesId }.getOrNull()
             }
         }
+        // Statistik („Stats for Nerds“): Knopf oben links, solange die Steuerung sichtbar ist
+        val url = intent.requireString(EXTRA_URL)
+        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
+        root.addView(
+            ComposeView(this).apply {
+                setContent {
+                    SunflixTheme {
+                        androidx.compose.foundation.layout.Column {
+                            if (controlsShown) com.example.sunflix.ui.StatsToggle()
+                            com.example.sunflix.ui.StatsPanel({ statsLines(exo, url) })
+                        }
+                    }
+                }
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                .apply { setMargins(24, 120, 0, 0) }
+        )
         setContentView(root)
         this.playerView = playerView
         // Standbild für die X-Ray-Gesichtserkennung

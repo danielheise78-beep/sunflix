@@ -27,8 +27,9 @@ fun HomeScreen(
     onWrapped: (() -> Unit)? = null,
 ) {
     val refresh = rememberResumeCounter()
-    val libraries by rememberLoad(client) { client.libraries() }
-    val resume by rememberLoad(client, refresh) { client.resume() }
+    // Sofortstart: erst der gespeicherte Stand, dann frisch vom Server
+    val libraries by rememberCachedLoad(client, refresh, cached = { client.offline().libraries() }) { client.libraries() }
+    val resume by rememberCachedLoad(client, refresh, cached = { client.offline().resume() }) { client.resume() }
     val layout = com.example.sunflix.data.AppLayout
 
     Column(Modifier.fillMaxSize()) {
@@ -94,7 +95,7 @@ fun HomeScreen(
 
 @Composable
 private fun LatestRow(client: EmbyClient, library: EmbyItem, onOpen: (EmbyItem) -> Unit) {
-    val items by rememberLoad(library.id) { client.latestIn(library.id) }
+    val items by rememberCachedLoad(library.id, cached = { client.offline().latestIn(library.id) }) { client.latestIn(library.id) }
     val list = items.valueOrNull ?: return
     if (list.isEmpty()) return
     SectionTitle("Neu in ${library.name}")

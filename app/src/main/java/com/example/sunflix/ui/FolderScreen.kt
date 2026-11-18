@@ -57,7 +57,11 @@ fun FolderScreen(
     var descending by remember { mutableStateOf(settings.sortDescending) }
     var unwatched by remember { mutableStateOf(settings.unwatchedOnly) }
 
-    val children by rememberLoad(folder, sort, descending, unwatched) {
+    val children by rememberCachedLoad(folder, sort, descending, unwatched, cached = {
+        val off = client.offline()
+        if (sortable) off.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched)
+        else off.browse(folder.id, folder.type, folder.collectionType)
+    }) {
         if (sortable) client.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched)
         else client.browse(folder.id, folder.type, folder.collectionType)
     }

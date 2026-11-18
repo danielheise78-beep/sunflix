@@ -120,6 +120,16 @@ class Settings(context: Context) {
         get() = prefs.getString("pathTo", "") ?: ""
         set(v) = prefs.edit { putString("pathTo", v.trim()) }
 
+    /** Dolby Digital / DTS / TrueHD unverändert an den AV-Receiver */
+    var audioPassthrough: Boolean
+        get() = prefs.getBoolean("audioPassthrough", false)
+        set(v) = prefs.edit { putBoolean("audioPassthrough", v) }
+
+    /** Bildwiederholrate des Fernsehers an den Film anpassen (24p/25p/50p) */
+    var matchFrameRate: Boolean
+        get() = prefs.getBoolean("matchFrameRate", true)
+        set(v) = prefs.edit { putBoolean("matchFrameRate", v) }
+
     var autoTrailer: Boolean
         get() = prefs.getBoolean("autoTrailer", true)
         set(v) = prefs.edit { putBoolean("autoTrailer", v) }
@@ -162,6 +172,7 @@ class Settings(context: Context) {
         const val DEFAULT_MODEL = "google/gemini-2.5-flash"
 
         val QUALITIES = listOf(
+            -1 to "Automatisch (misst die Verbindung)",
             0 to "Original",
             20_000_000 to "20 Mbit/s",
             10_000_000 to "10 Mbit/s",

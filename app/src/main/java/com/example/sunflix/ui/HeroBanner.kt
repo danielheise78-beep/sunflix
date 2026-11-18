@@ -48,7 +48,7 @@ import kotlinx.coroutines.delay
 /** Großes, wechselndes Banner oben auf der Startseite – wie bei Netflix. */
 @Composable
 fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
-    val state by rememberLoad(client) { client.heroItems() }
+    val state by rememberCachedLoad(client, cached = { client.offline().heroItems() }) { client.heroItems() }
     val items = state.valueOrNull ?: return
     if (items.isEmpty()) return
     val context = LocalContext.current

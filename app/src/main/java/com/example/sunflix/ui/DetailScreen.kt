@@ -146,6 +146,31 @@ private fun DetailContent(
                 Text("✓ Gesehen", color = SunYellow, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 6.dp))
             }
+            // Technik-Info: Format und ob direkt abgespielt werden kann
+            if ((item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder) {
+                val src by rememberLoad(item.id) { client.mediaSource(item.id) }
+                src.valueOrNull?.let { s ->
+                    val verdict = com.example.sunflix.data.CodecSupport.check(context, s)
+                    val res = s.height?.let { h -> when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; else -> "${h}p" } }
+                    val audio = listOfNotNull(com.example.sunflix.ui.prettyCodec(s.audioCodec).takeIf { s.audioCodec != null },
+                        s.audioChannels?.let { c -> when (c) { 8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; else -> "${c} Kan." } }).joinToString(" ")
+                    val line = listOfNotNull(
+                        res, com.example.sunflix.ui.prettyCodec(s.videoCodec).takeIf { s.videoCodec != null },
+                        s.bitDepth?.takeIf { it > 8 }?.let { "$it-Bit" },
+                        when { s.isDolbyVision -> "Dolby Vision"; s.isHdr -> "HDR"; else -> null },
+                        audio.ifBlank { null },
+                        s.bitrate?.let { "%.0f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) },
+                    ).joinToString(" · ")
+                    Text(
+                        (if (verdict.direct) "▶ Direkt" else "⚙ VLC-Engine (${verdict.reason})") + if (line.isNotBlank()) "  ·  $line" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (verdict.direct) MaterialTheme.colorScheme.onSurfaceVariant else SunYellow,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    verdict.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+
             // VLC nur noch versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
             if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) {
                 var more by remember { mutableStateOf(false) }

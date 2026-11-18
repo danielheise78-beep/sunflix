@@ -90,6 +90,8 @@ class VlcPlayerActivity : ComponentActivity() {
         var lengthMs by mutableLongStateOf(0L)
         var hasMenu by mutableStateOf(false)
         var error by mutableStateOf<String?>(null)
+        var syncOpen by mutableStateOf(false)
+        var subDelayMs by mutableStateOf(0L)
     }
 
     private lateinit var libVlc: LibVLC
@@ -115,7 +117,10 @@ class VlcPlayerActivity : ComponentActivity() {
             arrayListOf(
                 "--network-caching=3000",   // ISO kommt übers Netz – großzügig puffern
                 "--audio-time-stretch",
-            )
+            ).apply {
+                // Ton unverändert an den AV-Receiver (Dolby/DTS)
+                if (com.example.sunflix.data.Settings(this@VlcPlayerActivity).audioPassthrough) add("--spdif")
+            }
         )
         player = MediaPlayer(libVlc)
         player.setEventListener { event ->
@@ -137,7 +142,12 @@ class VlcPlayerActivity : ComponentActivity() {
                     ui.lengthMs = event.lengthChanged
                     refreshTitles()
                 }
-                MediaPlayer.Event.Vout -> refreshTitles()
+                MediaPlayer.Event.Vout -> {
+                    refreshTitles()
+                    player.currentVideoTrack?.let { t ->
+                        if (t.frameRateDen > 0) DisplayModes.match(this, t.frameRateNum.toFloat() / t.frameRateDen)
+                    }
+                }
                 MediaPlayer.Event.EncounteredError -> {
                     ui.buffering = false
                     ui.error = if (discMode)
@@ -213,6 +223,26 @@ class VlcPlayerActivity : ComponentActivity() {
     }
 
     // ---------- Steuerung ----------
+
+    private fun vlcStats(): List<String> {
+        val t = player.currentVideoTrack
+        val st = runCatching { player.media?.stats }.getOrNull()
+        val url = intent.getStringExtra(EXTRA_URL) ?: ""
+        return listOf(
+            "Wiedergabe: VLC-Engine · " + when {
+                url.startsWith("file:") -> "heruntergeladene Datei"
+                url.contains("master.m3u8") -> "umgewandelt (HLS)"
+                else -> "direkt"
+            },
+            "Video: ${t?.codec ?: "?"} ${t?.width ?: "?"}×${t?.height ?: "?"}" +
+                (t?.takeIf { it.frameRateDen > 0 }?.let { " @ %.3f fps".format(java.util.Locale.GERMANY, it.frameRateNum.toFloat() / it.frameRateDen) } ?: ""),
+            "Eingang: " + (st?.let { "%.1f Mbit/s".format(java.util.Locale.GERMANY, it.inputBitrate * 8) } ?: "–"),
+            "Bilder: ${st?.displayedPictures ?: 0} gezeigt · ${st?.lostPictures ?: 0} verloren",
+            "Ton-Durchleitung: " + if (com.example.sunflix.data.Settings(this).audioPassthrough) "an" else "aus",
+            "Untertitel-Verschiebung: ${ui.subDelayMs} ms",
+            "Bildschirm: ${"%.2f".format(java.util.Locale.GERMANY, DisplayModes.refreshRate(this))} Hz",
+        )
+    }
 
     private fun refreshTitles() {
         ui.hasMenu = player.titles?.any { it.isMenu } == true
@@ -361,10 +391,20 @@ class VlcPlayerActivity : ComponentActivity() {
                 Spacer(Modifier.weight(1f))
                 TrackMenu("🔊 Ton", audio = true)
                 TrackMenu("💬 Untertitel", audio = false)
+                TextButton(onClick = { ui.syncOpen = !ui.syncOpen }) { Text("⏱ Sync", color = Color.White) }
+                com.example.sunflix.ui.StatsToggle()
                 if (discMode) {
                     Button(onClick = ::openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
                 }
             }
+
+            com.example.sunflix.ui.StatsPanel({ vlcStats() }, Modifier.align(Alignment.TopStart).padding(top = 64.dp))
+            if (ui.syncOpen) com.example.sunflix.ui.SubtitleSyncBar(
+                ui.subDelayMs,
+                onChange = { ms -> ui.subDelayMs = ms; player.spuDelay = ms * 1000 },
+                onClose = { ui.syncOpen = false },
+                modifier = Modifier.align(Alignment.Center)
+            )
 
             // Steuerkreuz fürs Disc-Menü (rechts)
             if (discMode) {

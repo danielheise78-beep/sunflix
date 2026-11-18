@@ -83,6 +83,9 @@ fun PlayerExtras(
     val showIntro = introEnd != null && pos in ((m?.introStartMs ?: 0L) - 1_000)..(introEnd - 2_000)
 
     val nextEp = next.valueOrNull
+    // 2 Minuten vor Schluss: nächste Folge vorbereiten
+    val warm = nextEp != null && dur > 0 && pos > dur - 120_000
+    LaunchedEffect(warm) { if (warm && nextEp != null) client.warmUp(nextEp) }
     val creditsAt = m?.creditsStartMs ?: (dur - 35_000)
     var dismissed by remember { mutableStateOf(false) }
     val showNext = nextEp != null && dur > 60_000 && pos >= creditsAt && !dismissed

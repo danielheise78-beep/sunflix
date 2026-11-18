@@ -1,5 +1,8 @@
 package com.example.sunflix
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -72,8 +75,27 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
     }
 
+    /** Netzwechsel (WLAN ↔ Mobilfunk): passende Server-Adresse neu wählen */
+    private fun watchNetwork() {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    val client = com.example.sunflix.data.SessionStore(applicationContext).client() ?: return
+                    lifecycleScope.launch {
+                        if (runCatching { com.example.sunflix.data.ServerAddress.check(applicationContext, client.baseUrl) }.getOrDefault(false))
+                            com.example.sunflix.data.DataRefresh.bump()
+                    }
+                }
+            })
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.sunflix.data.CrashReporter.install(applicationContext, "Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+        com.example.sunflix.data.HttpCache.init(applicationContext)
+        watchNetwork()
         intent?.getStringExtra(EXTRA_OPEN_ITEM)?.let { com.example.sunflix.data.DeepLink.itemId = it }
         intent?.getStringExtra("tab")?.let { com.example.sunflix.data.DeepLink.tab = it }
         val showSplash = savedInstanceState == null && com.example.sunflix.data.Settings(this).startAnimation

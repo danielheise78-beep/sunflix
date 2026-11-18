@@ -53,12 +53,24 @@ import com.example.sunflix.player.PlayerOverlay
 import com.example.sunflix.player.WindowControl
 import com.example.sunflix.ui.theme.SkinState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import javax.imageio.ImageIO
 
 fun main() {
     // Gemeinsamer Sunflix-Code: Einstellungen und Zustand laden
     val context = AppContext
+    com.example.sunflix.data.CrashReporter.install(context, "Windows ${System.getProperty("os.version")}, Java ${System.getProperty("java.version")}")
+    com.example.sunflix.data.HttpCache.init(context)
     ServerKind.init(context)
+    // Alle 2 Minuten prüfen, ob die lokale oder externe Server-Adresse passt
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        while (true) {
+            kotlinx.coroutines.delay(120_000)
+            val client = SessionStore(context).client() ?: continue
+            if (runCatching { com.example.sunflix.data.ServerAddress.check(context, client.baseUrl) }.getOrDefault(false))
+                com.example.sunflix.data.DataRefresh.bump()
+        }
+    }
     SkinState.setting = Settings(context).skin
     KidsMode.load(Settings(context))
     AppLayout.load(context)

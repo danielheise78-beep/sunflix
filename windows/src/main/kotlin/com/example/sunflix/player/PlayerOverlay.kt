@@ -51,6 +51,8 @@ private class PlayerUi {
     var muted by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var aspect by mutableFloatStateOf(0f)
+    var syncOpen by mutableStateOf(false)
+    var subDelayMs by mutableLongStateOf(0L)
 }
 
 /** Eingebauter Player über dem ganzen Fenster. */
@@ -157,6 +159,10 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
                     Key.DirectionDown -> { if (req.disc && inMenuLikely) player.menu().down() else setVolume(ui.volume - 10); true }
                     Key.Enter, Key.NumPadEnter -> { if (req.disc) player.menu().activate() else togglePause(); true }
                     Key.M -> { ui.muted = !ui.muted; player.audio().setMute(ui.muted); true }
+                    Key.I -> { com.example.sunflix.ui.PlayerStats.visible = !com.example.sunflix.ui.PlayerStats.visible; true }
+                    // Untertitel verschieben: G = früher, H = später (wie in VLC)
+                    Key.G -> { ui.subDelayMs -= 100; player.subpictures().setDelay(ui.subDelayMs * 1000); ui.syncOpen = true; true }
+                    Key.H -> { ui.subDelayMs += 100; player.subpictures().setDelay(ui.subDelayMs * 1000); ui.syncOpen = true; true }
                     Key.F, Key.F11 -> { WindowControl.toggleFullscreen(); true }
                     Key.Escape, Key.Backspace -> { onClose(); true }
                     else -> false
@@ -188,6 +194,29 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
         }
 
         if (controlsVisible || !ui.playing) Controls(req, ui, player, onClose, ::togglePause, ::seekBy, ::seekTo, ::setVolume, ::openDiscMenu)
+
+        // Statistik und Untertitel-Sync
+        com.example.sunflix.ui.StatsPanel({
+            listOf(
+                "Wiedergabe: VLC-Engine · " + when {
+                    req.url.startsWith("file:") -> "Datei/Freigabe"
+                    req.url.contains("master.m3u8") -> "vom Server umgewandelt (HLS)"
+                    req.disc -> "Disc"
+                    else -> "direkt"
+                },
+                "Video: ${frames.width}×${frames.height}" + (if (ui.aspect > 0) " · Format %.2f:1".format(java.util.Locale.GERMANY, ui.aspect) else ""),
+                "Ton-Durchleitung: " + if (com.example.sunflix.data.Settings(context).audioPassthrough) "an" else "aus",
+                "Lautstärke: ${ui.volume} %",
+                "Untertitel-Verschiebung: ${ui.subDelayMs} ms",
+                "Position: ${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}",
+            )
+        }, Modifier.align(Alignment.TopStart).padding(top = 70.dp))
+        if (ui.syncOpen) com.example.sunflix.ui.SubtitleSyncBar(
+            ui.subDelayMs,
+            onChange = { ms -> ui.subDelayMs = ms; player.subpictures().setDelay(ms * 1000) },
+            onClose = { ui.syncOpen = false },
+            modifier = Modifier.align(Alignment.Center)
+        )
 
         // Intro überspringen / Nächste Folge
         if (req.itemId != null && !req.disc) {
@@ -248,6 +277,8 @@ private fun BoxScope.Controls(
         Spacer(Modifier.weight(1f))
         TrackMenu(player, "🔊 Ton", audio = true)
         TrackMenu(player, "💬 Untertitel", audio = false)
+        TextButton(onClick = { ui.syncOpen = !ui.syncOpen }) { Text("⏱ Sync", color = Color.White) }
+        com.example.sunflix.ui.StatsToggle()
         if (req.disc) Button(onClick = openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
         TextButton(onClick = { WindowControl.toggleFullscreen() }) { Text("⛶", color = Color.White, fontSize = 20.sp) }
     }
@@ -283,7 +314,7 @@ private fun BoxScope.Controls(
             Text("${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}", color = Color.White)
         }
         Text(
-            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
+            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · G/H Untertitel früher/später · I Statistik · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
             color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp
         )
     }

@@ -54,7 +54,10 @@ object Playback {
             val external = runCatching { client.subtitleTracks(item.id) }.getOrDefault(emptyList())
                 .filter { it.external }
                 .map { "${client.subtitleUrl(item.id, it)}|${it.language ?: ""}|${it.title}" }
-            start(context, client, item, startMs, source, ArrayList(external))
+            // Qualität (Automatisch misst die Verbindung) und Format-Prüfung
+            val bitrate = com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source)
+            val verdict = com.example.sunflix.data.CodecSupport.check(context, source)
+            start(context, client, item, startMs, source, ArrayList(external), bitrate, verdict)
         }
     }
 
@@ -88,9 +91,10 @@ object Playback {
     private fun start(
         context: Context, client: EmbyClient, item: EmbyItem, startMs: Long, source: MediaSourceInfo?,
         externalSubs: ArrayList<String> = arrayListOf(),
+        bitrate: Int = Settings(context).maxBitrate.coerceAtLeast(0),
+        verdict: com.example.sunflix.data.CodecSupport.Verdict? = null,
     ) {
         val settings = Settings(context)
-        val bitrate = settings.maxBitrate
         val direct = client.directStreamUrl(item, source)
         val intent = when {
             // VIDEO_TS-/BDMV-Ordner → Server wandelt den Hauptfilm um
@@ -100,6 +104,11 @@ object Playback {
                     context, client.hlsUrl(item, bitrate.takeIf { it > 0 } ?: 20_000_000, source), item.name,
                     startMs = startMs, itemId = item.id
                 )
+            }
+            // Format kann dieses Gerät nicht → VLC-Engine (dekodiert per Software)
+            settings.player == "auto" && bitrate == 0 && verdict?.direct == false -> {
+                Toast.makeText(context, "${verdict.reason} – spiele mit VLC-Engine", Toast.LENGTH_LONG).show()
+                VlcPlayerActivity.intent(context, direct, item.name, discMode = false, startMs = startMs, itemId = item.id)
             }
             // Einstellung „immer VLC“
             settings.player == "vlc" && bitrate == 0 ->

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -353,9 +354,35 @@ fun SettingsScreen(
                 )
             }
 
+            ConnectionCard(client)
+
+            Card("🔈 Ton & Bild") {
+                var pass by remember { mutableStateOf(settings.audioPassthrough) }
+                Choice("Ton-Durchleitung an AV-Receiver (Dolby Digital, DTS, TrueHD)", pass) { pass = !pass; settings.audioPassthrough = pass }
+                if (!com.example.sunflix.data.Platform.isDesktop) {
+                    var fr by remember { mutableStateOf(settings.matchFrameRate) }
+                    Choice("Bildwiederholrate anpassen (24p/25p/50p – kein Ruckeln)", fr) { fr = !fr; settings.matchFrameRate = fr }
+                }
+                Text(
+                    "Durchleitung nur einschalten, wenn ein Receiver oder Soundbar per HDMI angeschlossen ist. " +
+                        "HDR und Dolby Vision werden automatisch genutzt, wenn Gerät und Fernseher es können.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Card("Diagnose") {
                 var result by remember { mutableStateOf<String?>(null) }
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                val crashes = remember { com.example.sunflix.data.CrashReporter.reports() }
+                if (crashes.isNotEmpty()) {
+                    OutlinedButton(onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(crashes.take(3).joinToString("\n\n-----\n\n") { it.readText() }))
+                        android.widget.Toast.makeText(context, "Absturzbericht kopiert – einfach im Chat einfügen", android.widget.Toast.LENGTH_LONG).show()
+                    }) { Text("📋 Absturzberichte kopieren (${crashes.size})") }
+                    TextButton(onClick = { com.example.sunflix.data.CrashReporter.clear() }) { Text("Berichte löschen") }
+                }
                 OutlinedButton(onClick = {
                     result = "Prüfe …"
                     scope.launch { result = runCatching { client.testImage() }.getOrElse { "Fehler: ${it.message}" } }
@@ -611,5 +638,74 @@ private fun SeerrUserCard(settings: Settings, store: SessionStore) {
             else OutlinedButton(onClick = { settings.seerrCookie = ""; status = "Abgemeldet" }) { Text("Abmelden") }
         }
         status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = SunYellow) }
+    }
+}
+
+/** Server-Verbindung: Adresse für unterwegs, Wake-on-LAN, Geschwindigkeit. */
+@Composable
+private fun ConnectionCard(client: EmbyClient) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val sa = com.example.sunflix.data.ServerAddress
+    var ext by remember { mutableStateOf(sa.externalUrl(context, client.baseUrl)) }
+    var mac by remember { mutableStateOf(sa.mac(context, client.baseUrl)) }
+    var bc by remember { mutableStateOf(sa.broadcast(context, client.baseUrl)) }
+    var info by remember { mutableStateOf<String?>(null) }
+    Card("🌐 Verbindung") {
+        Text(
+            "Aktiv: ${sa.map(client.baseUrl)}" + (sa.status?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = ext, onValueChange = { ext = it; sa.setExternalUrl(context, client.baseUrl, it) },
+            label = { Text("Adresse für unterwegs (z. B. https://emby.meinedomain.de)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Zu Hause nimmt Sunflix automatisch die lokale Adresse, sonst diese.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = mac, onValueChange = { mac = it; sa.setMac(context, client.baseUrl, it) },
+            label = { Text("MAC-Adresse des Servers für Wake-on-LAN (optional)") }, placeholder = { Text("AA:BB:CC:DD:EE:FF") },
+            singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        if (mac.isNotBlank()) OutlinedTextField(
+            value = bc, onValueChange = { bc = it; sa.setBroadcast(context, client.baseUrl, it) },
+            label = { Text("Broadcast-Adresse (optional, z. B. 192.168.1.255)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                info = "Prüfe …"
+                scope.launch {
+                    val changed = sa.check(context, client.baseUrl)
+                    if (changed) com.example.sunflix.data.DataRefresh.bump()
+                    info = sa.status
+                }
+            }) { Text("Prüfen") }
+            if (mac.isNotBlank()) OutlinedButton(onClick = {
+                scope.launch {
+                    info = runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sa.wake(mac, bc, client.baseUrl) }
+                        "Weckruf gesendet – der Server braucht meist 20–60 Sekunden"
+                    }.getOrElse { it.message }
+                }
+            }) { Text("⏰ Wecken") }
+            OutlinedButton(onClick = {
+                info = "Messe …"
+                scope.launch {
+                    info = runCatching {
+                        val mbps = com.example.sunflix.data.NetSpeed.measure(client)
+                        val tip = when {
+                            mbps >= 80 -> "reicht für 4K-Originaldateien"
+                            mbps >= 30 -> "reicht für Full-HD-Originale, 4K teils umgewandelt"
+                            mbps >= 10 -> "Full-HD meist mit Umwandlung"
+                            else -> "langsam – „Automatisch“ empfohlen"
+                        }
+                        "%.0f Mbit/s – %s".format(java.util.Locale.GERMANY, mbps, tip)
+                    }.getOrElse { "Messung fehlgeschlagen: ${it.message}" }
+                }
+            }) { Text("📶 Messen") }
+        }
+        info?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = SunYellow) }
     }
 }

@@ -37,7 +37,10 @@ object VlcEngine {
                 NativeLibrary.addSearchPath("libvlc", dir.absolutePath)
                 NativeLibrary.addSearchPath("libvlccore", dir.absolutePath)
             }
-            MediaPlayerFactory("--no-video-title-show", "--network-caching=3000", "--audio-time-stretch", "--quiet", "--no-snapshot-preview")
+            val args = mutableListOf("--no-video-title-show", "--network-caching=3000", "--audio-time-stretch", "--quiet", "--no-snapshot-preview")
+            // Ton unverändert an den AV-Receiver (Dolby/DTS)
+            if (com.example.sunflix.data.Settings(android.content.AppContext).audioPassthrough) args += "--spdif"
+            MediaPlayerFactory(*args.toTypedArray())
         }.onFailure { error = it.message ?: it.toString() }.getOrNull()
     }
 
