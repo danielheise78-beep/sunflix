@@ -2,6 +2,9 @@ package com.example.sunflix
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -296,10 +299,21 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         tab = t
     }
 
-    if (sideRail) Row(Modifier.fillMaxSize()) {
+    // Fernbedienung: Steuerkreuz hoch/runter springt immer zum nächsten Element –
+    // auch aus Eingabefeldern heraus (die das sonst „festhalten“)
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val dpad = Modifier.onPreviewKeyEvent { e ->
+        if (!isTv || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (e.key) {
+            androidx.compose.ui.input.key.Key.DirectionDown -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            androidx.compose.ui.input.key.Key.DirectionUp -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
+    }
+    if (sideRail) Row(Modifier.fillMaxSize().then(dpad)) {
         SideRail(visibleTabs, tab, tabClick)
         screens(Modifier.weight(1f).fillMaxHeight())
-    } else Column(Modifier.fillMaxSize()) {
+    } else Column(Modifier.fillMaxSize().then(dpad)) {
         screens(Modifier.weight(1f).fillMaxWidth())
         // Schmale Reiterleiste (statt der hohen Material-Leiste)
         Row(

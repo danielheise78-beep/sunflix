@@ -100,6 +100,11 @@ fun SettingsScreen(
 
             Card("Konto") {
                 Text("Server: ${client.baseUrl}")
+                Text(
+                    "Aktiv: ${com.example.sunflix.data.ServerAddress.map(client.baseUrl)} · Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
+                        (com.example.sunflix.ui.ImageDiag.lastError?.let { "\n⚠ Letzter Bildfehler: $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Benutzer: ${store.userName}")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
