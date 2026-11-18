@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -229,6 +231,16 @@ class EmbyClient(
         call(if (played) "POST" else "DELETE", "/Users/$userId/PlayedItems/$itemId", if (played) JSONObject() else null)
     }
 
+    /** Aus „Weiterschauen“ entfernen (gespeicherte Position löschen). */
+    suspend fun removeFromResume(itemId: String) {
+        // Emby 4.7+: eigener Befehl dafür
+        if (!isJellyfin && runCatching { call("POST", "/Users/$userId/Items/$itemId/HideFromResume?Hide=true", JSONObject()) }.isSuccess) return
+        // Sonst: Position auf 0 setzen
+        val body = JSONObject().put("PlaybackPositionTicks", 0)
+        if (isJellyfin && runCatching { call("POST", "/UserItems/$itemId/UserData?userId=$userId", body) }.isSuccess) return
+        call("POST", "/Users/$userId/Items/$itemId/UserData", body)
+    }
+
     /** Merkliste (Favoriten) */
     suspend fun setFavorite(itemId: String, favorite: Boolean) {
         call(if (favorite) "POST" else "DELETE", "/Users/$userId/FavoriteItems/$itemId", if (favorite) JSONObject() else null)
@@ -412,3 +424,10 @@ enum class SortOption(val label: String, val apiValue: String, val defaultDescen
 
 /** Medienquelle eines Titels. */
 data class MediaSourceInfo(val id: String, val container: String?)
+
+/** Zähler zum Neuladen von Listen nach Änderungen (z. B. aus Weiterschauen entfernt). */
+object DataRefresh {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    fun bump() { version++ }
+}

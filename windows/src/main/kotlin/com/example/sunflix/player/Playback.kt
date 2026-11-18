@@ -35,7 +35,7 @@ object Playback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun close() { current = null; closedCounter++ }
+    fun close() { current = null; closedCounter++; com.example.sunflix.data.DataRefresh.bump() }
 
     private fun languageOptions(context: Context): List<String> {
         val s = Settings(context)

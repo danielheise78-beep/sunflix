@@ -95,7 +95,8 @@ fun rememberResumeCounter(): Int {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    return counter
+    // Auch nach Änderungen in der App (z. B. aus Weiterschauen entfernt) neu laden
+    return counter + com.example.sunflix.data.DataRefresh.version
 }
 
 val <T> Load<T>.valueOrNull: T?
@@ -340,11 +341,22 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
                     .onSuccess { toast(if (item.favorite) "Von der Liste entfernt" else "Auf deiner Liste") } }
             }
         )
+        if (item.resumeMs > 0 && !item.isFolder) androidx.compose.material3.DropdownMenuItem(
+            text = { Text("✕ Aus „Weiterschauen“ entfernen") },
+            onClick = {
+                onDismiss()
+                scope.launch {
+                    runCatching { client.removeFromResume(item.id) }
+                        .onSuccess { com.example.sunflix.data.DataRefresh.bump(); toast("Aus Weiterschauen entfernt") }
+                        .onFailure { toast("Fehler: ${it.message}") }
+                }
+            }
+        )
         if (item.type != "CollectionFolder" && item.type != "UserView") androidx.compose.material3.DropdownMenuItem(
             text = { Text(if (item.played) "○ Als ungesehen markieren" else "✓ Als gesehen markieren") },
             onClick = {
                 onDismiss()
-                scope.launch { runCatching { client.setPlayed(item.id, !item.played) }.onSuccess { toast("Gespeichert") } }
+                scope.launch { runCatching { client.setPlayed(item.id, !item.played) }.onSuccess { com.example.sunflix.data.DataRefresh.bump(); toast("Gespeichert") } }
             }
         )
         if (!item.isFolder && !item.isDiscFolder) androidx.compose.material3.DropdownMenuItem(
