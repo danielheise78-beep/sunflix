@@ -77,6 +77,22 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
 
+      - name: Patches für kleine Updates erzeugen
+        if: env.HAS_PROJECT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          new="out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
+          # Patches von den letzten 4 Versionen auf die neue
+          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '[.[]|select(.tag_name|test("^v1[.]"))][0:4][].tag_name'); do
+            old="${tag#v}"
+            mkdir -p "prev/$tag"
+            gh release download "$tag" -R "${{ github.repository }}" -p "*.apk" -D "prev/$tag" || continue
+            python3 tools/apkpatch.py make prev/$tag/*.apk "$new" "out/Sunflix-$old-to-1.${{ steps.version.outputs.build }}.sfxp" || true
+            rm -rf "prev/$tag"
+          done
+          ls -la out
+
       - name: Release veröffentlichen
         if: env.HAS_PROJECT == 'true'
         uses: softprops/action-gh-release@v2
@@ -85,5 +101,7 @@ jobs:
           name: ${{ steps.version.outputs.name }}
           body: |
             ${{ github.event.head_commit.message }}
-          files: out/*.apk
+          files: |
+            out/*.apk
+            out/*.sfxp
           make_latest: true

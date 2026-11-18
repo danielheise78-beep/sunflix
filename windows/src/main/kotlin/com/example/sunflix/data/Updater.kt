@@ -16,7 +16,11 @@ data class UpdateInfo(
     val notes: String,
     val assetUrl: String,
     val sizeBytes: Long,
-)
+    val patchUrl: String? = null,
+    val patchBytes: Long = 0,
+) {
+    val downloadBytes: Long get() = if (patchUrl != null) patchBytes else sizeBytes
+}
 
 /** Windows: neue Version „Sunflix Windows 1.N“ (.msi) von GitHub holen und installieren. */
 object Updater {
@@ -50,23 +54,45 @@ object Updater {
             val version = rel.optString("tag_name").removePrefix("win-v")
             if (number(version) <= number(BuildConfig.VERSION_NAME)) return@withContext null
             val assets = rel.optJSONArray("assets") ?: return@withContext null
-            val msi = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".msi") }
-                ?: return@withContext null
-            UpdateInfo(version, rel.optString("name", "Sunflix Windows $version"), rel.optString("body"), msi.optString("url"), msi.optLong("size"))
+            val list = (0 until assets.length()).map { assets.getJSONObject(it) }
+            val msi = list.firstOrNull { it.optString("name").endsWith(".msi") } ?: return@withContext null
+            // Patch nur mit den geänderten Dateien – passend zur installierten Version
+            val patch = list.firstOrNull { it.optString("name") == "Sunflix-Windows-${BuildConfig.VERSION_NAME}-to-$version.zip" }
+                ?.takeIf { installDir() != null }
+            UpdateInfo(
+                version, rel.optString("name", "Sunflix Windows $version"), rel.optString("body"), msi.optString("url"), msi.optLong("size"),
+                patchUrl = patch?.optString("url"), patchBytes = patch?.optLong("size") ?: 0,
+            )
         } finally { conn.disconnect() }
     }
 
     fun skip(context: Context, version: String) = prefs(context).edit { putString("skipped", version) }
     fun isSkipped(context: Context, version: String) = prefs(context).getString("skipped", null) == version
 
+    /** Programmordner (dort liegt Sunflix.exe) – nur wenn beschreibbar */
+    fun installDir(): File? = runCatching {
+        val exe = File(ProcessHandle.current().info().command().orElse(""))
+        exe.parentFile?.takeIf { exe.name.equals("Sunflix.exe", true) && File(it, "app").isDirectory && it.canWrite() }
+    }.getOrNull()
+
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val first = (URL(info.assetUrl).openConnection() as HttpURLConnection).apply {
+        if (info.patchUrl != null) {
+            val zip = File(File(context.cacheDir, "updates").apply { mkdirs() }, "Sunflix-Windows-${info.version}-patch.zip")
+            val ok = runCatching { fetch(info.patchUrl, zip, info.patchBytes, onProgress) }.isSuccess
+            if (ok) return@withContext zip
+        }
+        val target = File(File(context.cacheDir, "updates").apply { mkdirs() }, "Sunflix-Windows-${info.version}.msi")
+        fetch(info.assetUrl, target, info.sizeBytes, onProgress)
+        target
+    }
+
+    private suspend fun fetch(url: String, target: File, size: Long, onProgress: (Float) -> Unit) {
+        val first = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/octet-stream")
             connectTimeout = 15_000
         }
-        val target = File(File(context.cacheDir, "updates").apply { mkdirs() }, "Sunflix-Windows-${info.version}.msi")
         try {
             val conn = if (first.responseCode in 300..399) {
                 val location = first.getHeaderField("Location") ?: throw EmbyException("Download-Link fehlt")
@@ -74,7 +100,7 @@ object Updater {
                 (URL(location).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000 }
             } else first
             if (conn.responseCode !in 200..299) throw EmbyException("Download fehlgeschlagen (${conn.responseCode})")
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: size
             conn.inputStream.use { input ->
                 target.outputStream().use { out ->
                     val buf = ByteArray(256 * 1024)
@@ -92,13 +118,34 @@ object Updater {
                 }
             }
             conn.disconnect()
-            target
         } catch (e: Exception) { target.delete(); throw e }
     }
 
     /** Startet den Windows-Installer und beendet Sunflix (die neue Version startet danach). */
-    fun install(context: Context, msi: File) {
-        ProcessBuilder("msiexec", "/i", msi.absolutePath, "/passive").start()
+    fun install(context: Context, file: File) {
+        val dir = installDir()
+        if (file.name.endsWith(".zip") && dir != null) {
+            // Nach dem Beenden: geänderte Dateien entpacken, alte löschen, Sunflix neu starten
+            val pid = ProcessHandle.current().pid()
+            val script = File(file.parentFile, "sunflix-update.cmd")
+            script.writeText(
+                """
+                @echo off
+                chcp 65001 >nul
+                :wait
+                tasklist /FI "PID eq $pid" 2>nul | find "$pid" >nul && (timeout /t 1 /nobreak >nul & goto wait)
+                powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -Force -LiteralPath '${file.absolutePath}' -DestinationPath '${dir.absolutePath}'"
+                if exist "${dir.absolutePath}\_delete.txt" (
+                  for /f "usebackq delims=" %%f in ("${dir.absolutePath}\_delete.txt") do del /f /q "${dir.absolutePath}\%%f" 2>nul
+                  del /f /q "${dir.absolutePath}\_delete.txt"
+                )
+                start "" "${dir.absolutePath}\Sunflix.exe"
+                """.trimIndent().replace("\n", "\r\n")
+            )
+            ProcessBuilder("cmd", "/c", "start", "\"\"", "/min", script.absolutePath).start()
+        } else {
+            ProcessBuilder("msiexec", "/i", file.absolutePath, "/passive").start()
+        }
         kotlin.system.exitProcess(0)
     }
 }

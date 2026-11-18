@@ -54,7 +54,11 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
         title = { Text("☀ ${info.title} ist da") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                if (info.sizeBytes > 0) Text("Größe: ${Downloads.formatSize(info.sizeBytes)}", style = MaterialTheme.typography.labelMedium)
+                if (info.downloadBytes > 0) Text(
+                    if (info.patchUrl != null) "Download: nur ${Downloads.formatSize(info.downloadBytes)} (Patch statt ${Downloads.formatSize(info.sizeBytes)})"
+                    else "Größe: ${Downloads.formatSize(info.sizeBytes)}",
+                    style = MaterialTheme.typography.labelMedium
+                )
                 if (info.notes.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text("Neu:", color = SunYellow)

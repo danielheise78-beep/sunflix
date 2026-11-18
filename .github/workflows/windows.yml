@@ -65,6 +65,21 @@ jobs:
           Copy-Item $msi.FullName "out/Sunflix-Windows-$env:VER.msi"
           Compress-Archive -Path windows/build/compose/binaries/main/app/Sunflix -DestinationPath "out/Sunflix-Windows-$env:VER-portable.zip"
 
+      - name: Patches für kleine Updates erzeugen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app="windows/build/compose/binaries/main/app/Sunflix"
+          python tools/winpatch.py manifest "$app" "out/Sunflix-Windows-$VER-manifest.json"
+          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '[.[]|select(.tag_name|startswith("win-v"))][0:4][].tag_name'); do
+            old="${tag#win-v}"
+            mkdir -p "prev/$tag"
+            gh release download "$tag" -R "${{ github.repository }}" -p "*-manifest.json" -D "prev/$tag" || continue
+            python tools/winpatch.py zip "$app" prev/$tag/*-manifest.json "out/Sunflix-Windows-$old-to-$VER.zip" || true
+          done
+          ls -la out
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: win-v${{ env.VER }}

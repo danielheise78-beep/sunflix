@@ -28,6 +28,8 @@ android {
 
     defaultConfig {
         applicationId = "com.example.sunflix"
+        // Nur ARM (Handys, Tablets, Android-TV) – halbiert die APK (VLC-Bibliotheken)
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         minSdk = 29
         targetSdk = 37
         versionCode = buildNumber + 1
@@ -64,6 +66,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // Native Bibliotheken komprimiert in die APK – deutlich kleinerer Download
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

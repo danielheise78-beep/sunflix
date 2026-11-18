@@ -19,7 +19,12 @@ data class UpdateInfo(
     val notes: String,        // Änderungen (Commit-Nachricht)
     val assetUrl: String,     // API-Adresse der APK
     val sizeBytes: Long,
-)
+    val patchUrl: String? = null, // kleiner Patch von der installierten Version (falls vorhanden)
+    val patchBytes: Long = 0,
+) {
+    /** Was tatsächlich geladen wird */
+    val downloadBytes: Long get() = if (patchUrl != null) patchBytes else sizeBytes
+}
 
 /**
  * Selbst-Update über GitHub-Releases des privaten Repositorys.
@@ -59,15 +64,18 @@ object Updater {
             prefs(context).edit { putLong("lastCheck", System.currentTimeMillis()) }
             val tag = o.optString("tag_name")
             if (number(tag) <= number(BuildConfig.VERSION_NAME)) return@withContext null
-            val asset = o.optJSONArray("assets")?.let { a ->
-                (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk") }
-            } ?: return@withContext null
+            val assets = o.optJSONArray("assets")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+            val asset = assets.firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
+            // Patch genau von der installierten Version auf die neue
+            val patch = assets.firstOrNull { it.optString("name") == "Sunflix-${BuildConfig.VERSION_NAME}-to-${tag.removePrefix("v")}.sfxp" }
             UpdateInfo(
                 version = tag.removePrefix("v"),
                 title = o.optString("name", "Sunflix ${tag.removePrefix("v")}"),
                 notes = o.optString("body").trim(),
                 assetUrl = asset.getString("url"),
                 sizeBytes = asset.optLong("size"),
+                patchUrl = patch?.optString("url"),
+                patchBytes = patch?.optLong("size") ?: 0,
             )
         } finally {
             conn.disconnect()
@@ -79,17 +87,41 @@ object Updater {
     fun isSkipped(context: Context, version: String) = prefs(context).getString("skipped", null) == version
 
     /**
-     * Lädt die APK. GitHub leitet auf einen Speicher-Link um, der KEINEN Schlüssel
-     * mehr haben darf – deshalb wird die Weiterleitung von Hand verfolgt.
+     * Lädt die neue APK. Gibt es einen Patch von der installierten Version, wird nur dieser
+     * geladen und mit der installierten APK zur neuen zusammengesetzt (geprüft per SHA-256).
+     * Klappt das nicht, wird die komplette APK geladen.
      */
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val first = (URL(info.assetUrl).openConnection() as HttpURLConnection).apply {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val target = File(dir, "Sunflix-${info.version}.apk")
+        if (info.patchUrl != null) {
+            val patch = File(dir, "update.sfxp")
+            val ok = runCatching {
+                fetch(info.patchUrl, patch, info.patchBytes) { onProgress(it * 0.8f) }
+                withContext(Dispatchers.Main) { onProgress(0.85f) }
+                applyPatch(File(context.applicationInfo.sourceDir), patch, target)
+                withContext(Dispatchers.Main) { onProgress(1f) }
+            }.isSuccess
+            patch.delete()
+            if (ok) return@withContext target
+            target.delete()
+        }
+        fetch(info.assetUrl, target, info.sizeBytes, onProgress)
+        target
+    }
+
+    /**
+     * GitHub leitet auf einen Speicher-Link um, der KEINEN Schlüssel mehr haben darf –
+     * deshalb wird die Weiterleitung von Hand verfolgt.
+     */
+    private suspend fun fetch(url: String, target: File, size: Long, onProgress: (Float) -> Unit) {
+        val first = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/octet-stream")
             connectTimeout = 15_000
         }
-        val target = File(File(context.cacheDir, "updates").apply { mkdirs() }, "Sunflix-${info.version}.apk")
         try {
             val conn = if (first.responseCode in 300..399) {
                 val location = first.getHeaderField("Location") ?: throw EmbyException("Download-Link fehlt")
@@ -97,7 +129,7 @@ object Updater {
                 (URL(location).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000 }
             } else first
             if (conn.responseCode !in 200..299) throw EmbyException("Download fehlgeschlagen (${conn.responseCode})")
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: size
             conn.inputStream.use { input ->
                 target.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
@@ -116,10 +148,50 @@ object Updater {
                 }
             }
             conn.disconnect()
-            target
         } catch (e: Exception) {
             target.delete()
             throw e
+        }
+    }
+
+    /** Setzt aus installierter APK + Patch die neue APK zusammen (Format von tools/apkpatch.py). */
+    private fun applyPatch(base: File, patch: File, target: File) {
+        java.io.DataInputStream(java.io.BufferedInputStream(java.util.zip.GZIPInputStream(patch.inputStream()), 1 shl 16)).use { inp ->
+            val magic = ByteArray(9).also { inp.readFully(it) }
+            if (String(magic) != "SFXPATCH1") throw EmbyException("Unbekanntes Patch-Format")
+            inp.readFully(ByteArray(32)) // Prüfsumme der alten APK (wird über das Ergebnis mitgeprüft)
+            val want = ByteArray(32).also { inp.readFully(it) }
+            inp.readLong()
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            java.io.RandomAccessFile(base, "r").use { old ->
+                java.security.DigestOutputStream(java.io.BufferedOutputStream(target.outputStream(), 1 shl 16), md).use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        when (inp.readByte().toInt().toChar()) {
+                            'E' -> break
+                            'C' -> {
+                                old.seek(inp.readLong())
+                                var left = inp.readLong()
+                                while (left > 0) {
+                                    val n = old.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                    if (n < 0) throw EmbyException("Installierte APK zu kurz")
+                                    out.write(buf, 0, n); left -= n
+                                }
+                            }
+                            'L' -> {
+                                var left = inp.readLong()
+                                while (left > 0) {
+                                    val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                    if (n < 0) throw EmbyException("Patch unvollständig")
+                                    out.write(buf, 0, n); left -= n
+                                }
+                            }
+                            else -> throw EmbyException("Patch beschädigt")
+                        }
+                    }
+                }
+            }
+            if (!md.digest().contentEquals(want)) throw EmbyException("Patch passt nicht zur installierten Version")
         }
     }
 
