@@ -84,7 +84,16 @@ private fun QuizContent(client: EmbyClient, item: EmbyItem) {
             try {
                 val ai = AiClient.from(settings)
                 status = "Lese Untertitel …"
-                val transcript = SceneFinder(client, ai).transcript(item)
+                // Ohne Text-Untertitel: Quiz aus dem Wissen der KI über den Titel
+                val transcript = runCatching { SceneFinder(client, ai).transcript(item) }.getOrNull()
+                    ?: buildString {
+                        append("(Keine Untertitel vorhanden – nutze dein Wissen über den Titel.)\n")
+                        item.overview?.let { append("INHALT: ").append(it).append("\n") }
+                        val full = runCatching { client.itemWithPeople(item.id) }.getOrNull()
+                        full?.people?.filter { it.type == "Actor" }?.take(12)?.let { cast ->
+                            if (cast.isNotEmpty()) append("BESETZUNG: ").append(cast.joinToString { p -> "${p.name}${p.role?.let { r -> " als $r" } ?: ""}" })
+                        }
+                    }
                 status = "KI denkt sich Fragen aus …"
                 questions = ai.quiz(SceneFinder.titleOf(item), transcript, difficulty)
                 index = 0; chosen = null; score = 0

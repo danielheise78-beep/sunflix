@@ -267,17 +267,50 @@ class AiClient(private val apiKey: String, private val model: String, private va
             .put(
                 "messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n\nUNTERTITEL:\n$transcript"))
+                    // Sehr lange Untertitel kürzen (Anfang, Mitte, Ende bleiben erhalten)
+                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n\nUNTERTITEL:\n${shorten(transcript, 120_000)}"))
             )
-        val json = extractJson(post(body))
-        val arr = json.optJSONArray("fragen") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i ->
+        // Bis zu zwei Versuche – falls die Antwort unbrauchbar ist
+        var last: Exception? = null
+        repeat(2) {
+            try {
+                val list = parseQuiz(extractJson(post(body)))
+                if (list.isNotEmpty()) return@withContext list
+            } catch (e: Exception) { last = e }
+        }
+        throw EmbyException("Die KI hat kein Quiz geliefert – bitte nochmal versuchen" + (last?.message?.let { " ($it)" } ?: ""))
+    }
+
+    private fun shorten(text: String, max: Int): String {
+        if (text.length <= max) return text
+        val part = max / 3
+        val mid = text.length / 2
+        return text.take(part) + "\n[…]\n" + text.substring(mid - part / 2, mid + part / 2) + "\n[…]\n" + text.takeLast(part)
+    }
+
+    /** Liest das Quiz tolerant: deutsche oder englische Schlüssel, richtige Antwort als Zahl, Buchstabe oder Text. */
+    private fun parseQuiz(json: JSONObject): List<QuizQuestion> {
+        val arr = json.optJSONArray("fragen") ?: json.optJSONArray("questions") ?: json.optJSONArray("quiz") ?: JSONArray()
+        return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val answers = o.optJSONArray("antworten")?.let { a -> List(a.length()) { a.optString(it) } } ?: return@mapNotNull null
-            val correct = o.optInt("richtig", -1)
-            if (answers.size < 2 || correct !in answers.indices) return@mapNotNull null
-            QuizQuestion(o.optString("frage"), answers, correct, o.optString("erklaerung"))
-        }.also { if (it.isEmpty()) throw EmbyException("Die KI hat kein Quiz geliefert – bitte nochmal versuchen") }
+            val a = o.optJSONArray("antworten") ?: o.optJSONArray("answers") ?: o.optJSONArray("optionen") ?: return@mapNotNull null
+            val answers = List(a.length()) { idx ->
+                a.optJSONObject(idx)?.let { it.optString("text", it.optString("antwort")) } ?: a.optString(idx)
+            }.map { it.trim() }
+            val raw = o.opt("richtig") ?: o.opt("correct") ?: o.opt("loesung")
+            val correct = when (raw) {
+                is Number -> raw.toInt()
+                is String -> raw.trim().let { r ->
+                    r.toIntOrNull()
+                        ?: r.singleOrNull()?.uppercaseChar()?.let { c -> if (c in 'A'..'D') c - 'A' else null }
+                        ?: answers.indexOfFirst { it.equals(r, ignoreCase = true) }
+                }
+                else -> -1
+            }
+            val question = o.optString("frage", o.optString("question"))
+            if (question.isBlank() || answers.size < 2 || correct !in answers.indices) return@mapNotNull null
+            QuizQuestion(question, answers, correct, o.optString("erklaerung", o.optString("explanation")))
+        }
     }
 
     /** KI-Wunschliste: passende Titel, die in der Sammlung noch FEHLEN. (Titel, Jahr, Typ movie|tv, Grund) */
