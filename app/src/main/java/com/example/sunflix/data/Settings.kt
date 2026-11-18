@@ -139,7 +139,7 @@ class Settings(context: Context) {
     /** KI-Anbieter: openrouter oder anthropic (Claude direkt) */
     var aiProvider: String
         get() = prefs.getString("aiProvider", null)?.takeIf { it.isNotBlank() }
-            ?: if (BuildConfig.ANTHROPIC_KEY.isNotBlank() && BuildConfig.OPENROUTER_KEY.isBlank()) "anthropic" else "openrouter"
+            ?: if (BuildConfig.ANTHROPIC_KEY.isNotBlank()) "anthropic" else "openrouter"
         set(v) = prefs.edit { putString("aiProvider", v) }
 
     var anthropicKey: String
