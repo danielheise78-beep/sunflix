@@ -94,8 +94,7 @@ fun SetupImageLoader() {
             }
         }
         ImageLoader.Builder(platformContext)
-            // Nur unser Lader – nicht die automatisch eingebundene Standard-Netzwerkbibliothek
-            .serviceLoaderEnabled(false)
+            // Eigene Komponenten haben Vorrang vor der automatisch eingebundenen Netzwerkbibliothek
             .components { add(UrlConnectionFetcher.Factory(dir)) }
             .build()
     }

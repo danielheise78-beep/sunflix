@@ -50,8 +50,8 @@ fun HomeScreen(
             Text(
                 "⚠ Cover können nicht geladen werden:\n$err",
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
+                color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall
             )
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
