@@ -72,7 +72,7 @@ jobs:
         run: |
           app="windows/build/compose/binaries/main/app/Sunflix"
           python tools/winpatch.py manifest "$app" "out/Sunflix-Windows-$VER-manifest.json"
-          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '[.[]|select(.tag_name|startswith("win-v"))][0:4][].tag_name'); do
+          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '[.[]|select(.tag_name|startswith("win-v"))]|sort_by(.created_at)|reverse|.[0:4][].tag_name'); do
             old="${tag#win-v}"
             mkdir -p "prev/$tag"
             gh release download "$tag" -R "${{ github.repository }}" -p "*-manifest.json" -D "prev/$tag" || continue

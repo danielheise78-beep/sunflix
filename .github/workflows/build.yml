@@ -84,7 +84,7 @@ jobs:
         run: |
           new="out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
           # Patches von den letzten 4 Versionen auf die neue
-          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '[.[]|select(.tag_name|test("^v1[.]"))][0:4][].tag_name'); do
+          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '[.[]|select(.tag_name|test("^v1[.]"))]|sort_by(.created_at)|reverse|.[0:4][].tag_name'); do
             old="${tag#v}"
             mkdir -p "prev/$tag"
             gh release download "$tag" -R "${{ github.repository }}" -p "*.apk" -D "prev/$tag" || continue
