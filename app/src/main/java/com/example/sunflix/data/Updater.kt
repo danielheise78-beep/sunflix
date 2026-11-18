@@ -196,12 +196,99 @@ object Updater {
     }
 
     /** Öffnet den Android-Installer (beim ersten Mal fragt Android nach der Erlaubnis). */
+    /**
+     * Installiert über den Android-Paketinstaller. Ab Android 12 ohne Nachfrage, sobald Sunflix
+     * sich einmal selbst aktualisiert hat (Sunflix ist dann „Installationsquelle“ der App).
+     */
     fun install(context: Context, apk: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pm = context.packageManager
+        if (!pm.canRequestPackageInstalls()) {
+            // Einmalig erlauben: „Unbekannte Apps installieren“ für Sunflix
+            android.widget.Toast.makeText(context, "Bitte „Aus dieser Quelle zulassen“ einschalten und dann erneut aktualisieren", android.widget.Toast.LENGTH_LONG).show()
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        }
+        // APK in den Installer kopieren – im Hintergrund, damit die Oberfläche nicht hängt
+        kotlin.concurrent.thread { try {
+            val installer = pm.packageInstaller
+            val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setSize(apk.length())
+                if (android.os.Build.VERSION.SDK_INT >= 31) setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            val id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out, 256 * 1024) }
+                    session.fsync(out)
+                }
+                val pending = android.app.PendingIntent.getBroadcast(
+                    context, id,
+                    Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.ACTION_STATUS),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                )
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            // Notlösung: klassischer Installationsdialog
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } }
+    }
+}
+
+/** Rückmeldungen des Paketinstallers und Hinweis nach erfolgreichem Update. */
+class UpdateReceiver : android.content.BroadcastReceiver() {
+    companion object {
+        const val ACTION_STATUS = "com.example.sunflix.UPDATE_STATUS"
+        private const val CHANNEL = "sunflix_update"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_STATUS -> when (intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)) {
+                android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    // Nur beim ersten Mal (bzw. vor Android 12) muss bestätigt werden
+                    @Suppress("DEPRECATION")
+                    val confirm = if (android.os.Build.VERSION.SDK_INT >= 33)
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    else intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+                android.content.pm.PackageInstaller.STATUS_SUCCESS -> {}
+                else -> android.widget.Toast.makeText(
+                    context,
+                    "Update fehlgeschlagen: ${intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unbekannt"}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+            Intent.ACTION_MY_PACKAGE_REPLACED -> notifyUpdated(context)
+        }
+    }
+
+    /** Nach dem Update: Meldung zum Öffnen der neuen Version */
+    private fun notifyUpdated(context: Context) {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "App-Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.app.PendingIntent.getActivity(
+            context, 0,
+            Intent(context, com.example.sunflix.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE
         )
+        val n = android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(com.example.sunflix.R.drawable.ic_stat_sunflix)
+            .setContentTitle("☀ Sunflix ${BuildConfig.VERSION_NAME} ist installiert")
+            .setContentText("Tippen zum Öffnen")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(4711, n) }
     }
 }
