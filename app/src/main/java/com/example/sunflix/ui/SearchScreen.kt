@@ -1,5 +1,6 @@
 package com.example.sunflix.ui
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,8 +175,11 @@ private fun MicButton(onClick: () -> Unit) {
 @Composable
 private fun ListeningCard(onStop: () -> Unit) {
     val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "p").animateFloat(
-        0.6f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700),
-            androidx.compose.animation.core.RepeatMode.Reverse), label = "a"
+        initialValue = 0.6f, targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween<Float>(700), androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "a"
     )
     Column(
         Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
