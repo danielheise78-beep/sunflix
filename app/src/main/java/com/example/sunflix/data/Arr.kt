@@ -26,6 +26,13 @@ private suspend fun httpGet(url: String, headers: Map<String, String> = emptyMap
     }
 }
 
+/** GET über das Sunflix-Plugin auf dem Server (Schlüssel bleibt dort). */
+private suspend fun viaPlugin(service: String, path: String): String = withContext(Dispatchers.IO) {
+    val (code, text) = ServerPlugin.proxyBlocking(service, "GET", path)
+    if (code !in 200..299) throw EmbyException(if (code == 401) "API-Schlüssel im Sunflix-Plugin ungültig" else if (code == 503) text else "Fehler ($code)")
+    text
+}
+
 /** Freier Platz eines Laufwerks. */
 data class DiskInfo(val path: String, val label: String?, val free: Long, val total: Long) {
     val usedFraction get() = if (total > 0) (1f - free.toFloat() / total).coerceIn(0f, 1f) else 0f
@@ -42,9 +49,11 @@ data class CalendarEntry(
 )
 
 /** Radarr (Filme) oder Sonarr (Serien) – v3-API. */
-class ArrClient(baseUrl: String, private val apiKey: String, val isSonarr: Boolean) {
+class ArrClient(baseUrl: String, private val apiKey: String, val isSonarr: Boolean, private val viaServer: Boolean = false) {
     private val base = normalize(baseUrl)
-    private suspend fun get(path: String) = httpGet("$base/api/v3$path", mapOf("X-Api-Key" to apiKey))
+    private suspend fun get(path: String) =
+        if (viaServer) viaPlugin(if (isSonarr) "sonarr" else "radarr", "/api/v3$path")
+        else httpGet("$base/api/v3$path", mapOf("X-Api-Key" to apiKey))
 
     suspend fun diskSpace(): List<DiskInfo> {
         val arr = JSONArray(get("/diskspace"))
@@ -82,8 +91,16 @@ class ArrClient(baseUrl: String, private val apiKey: String, val isSonarr: Boole
     }
 
     companion object {
-        fun sonarr(s: Settings) = if (s.sonarrUrl.isBlank() || s.sonarrKey.isBlank()) null else ArrClient(s.sonarrUrl, s.sonarrKey, true)
-        fun radarr(s: Settings) = if (s.radarrUrl.isBlank() || s.radarrKey.isBlank()) null else ArrClient(s.radarrUrl, s.radarrKey, false)
+        fun sonarr(s: Settings) = when {
+            ServerPlugin.sonarr -> ArrClient("", "", true, viaServer = true)
+            s.sonarrUrl.isBlank() || s.sonarrKey.isBlank() -> null
+            else -> ArrClient(s.sonarrUrl, s.sonarrKey, true)
+        }
+        fun radarr(s: Settings) = when {
+            ServerPlugin.radarr -> ArrClient("", "", false, viaServer = true)
+            s.radarrUrl.isBlank() || s.radarrKey.isBlank() -> null
+            else -> ArrClient(s.radarrUrl, s.radarrKey, false)
+        }
     }
 }
 
@@ -109,9 +126,11 @@ data class SabQueue(
 )
 
 /** SABnzbd-API (Warteschlange, Pause/Fortsetzen, Priorität). */
-class SabClient(baseUrl: String, private val apiKey: String) {
+class SabClient(baseUrl: String, private val apiKey: String, private val viaServer: Boolean = false) {
     private val base = normalize(baseUrl)
-    private suspend fun api(params: String) = httpGet("$base/api?output=json&apikey=$apiKey&$params")
+    private suspend fun api(params: String) =
+        if (viaServer) viaPlugin("sabnzbd", "/api?output=json&$params")
+        else httpGet("$base/api?output=json&apikey=$apiKey&$params")
 
     suspend fun queue(): SabQueue {
         val q = JSONObject(api("mode=queue")).getJSONObject("queue")
@@ -149,6 +168,10 @@ class SabClient(baseUrl: String, private val apiKey: String) {
     suspend fun priority(id: String, value: Int) { api("mode=queue&name=priority&value=$id&value2=$value") }
 
     companion object {
-        fun fromSettings(s: Settings) = if (s.sabUrl.isBlank() || s.sabKey.isBlank()) null else SabClient(s.sabUrl, s.sabKey)
+        fun fromSettings(s: Settings) = when {
+            ServerPlugin.sab -> SabClient("", "", viaServer = true)
+            s.sabUrl.isBlank() || s.sabKey.isBlank() -> null
+            else -> SabClient(s.sabUrl, s.sabKey)
+        }
     }
 }

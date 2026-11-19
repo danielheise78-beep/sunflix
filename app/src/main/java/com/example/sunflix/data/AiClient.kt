@@ -46,7 +46,9 @@ class AiClient(private val apiKey: String, private val model: String, private va
         private const val ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages"
 
         /** Mit dem in den Einstellungen gewählten Anbieter (OpenRouter oder Claude). */
-        fun from(settings: Settings) = AiClient(settings.aiKey, settings.aiActiveModel, settings.aiProvider)
+        fun from(settings: Settings) =
+            if (ServerPlugin.aiReady) AiClient("server", ServerPlugin.info?.aiModel ?: "", "server")
+            else AiClient(settings.aiKey, settings.aiActiveModel, settings.aiProvider)
 
         private val SYSTEM_PROMPT = """
             Du bist der Filmberater der Mediathek-App „Sunflix“.
@@ -577,8 +579,11 @@ class AiClient(private val apiKey: String, private val model: String, private va
         return seconds * 1000
     }
 
-    private fun post(body: JSONObject): String =
-        if (provider == "anthropic") postAnthropic(body) else postOpenRouter(body)
+    private fun post(body: JSONObject): String = when (provider) {
+        "server" -> ServerPlugin.askBlocking(body)   // über das Sunflix-Plugin auf dem Emby-Server
+        "anthropic" -> postAnthropic(body)
+        else -> postOpenRouter(body)
+    }
 
     /** Claude direkt über die Anthropic-API (Messages). */
     private fun postAnthropic(body: JSONObject): String {

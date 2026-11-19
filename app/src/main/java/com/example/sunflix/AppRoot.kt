@@ -152,6 +152,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
             com.example.sunflix.data.AdminState.refresh(appContext, client)
             com.example.sunflix.data.ConfigSync.pull(appContext, client)
         }
+        // Sunflix-Plugin auf dem Server? Dann laufen KI & Dienste darüber
+        runCatching { com.example.sunflix.data.ServerPlugin.detect(client) }
         // 🎄 In der Weihnachtszeit fehlende Weihnachtsfilme nachladen und einsortieren
         runCatching { com.example.sunflix.data.Christmas.autoRun(appContext, client) }
     }

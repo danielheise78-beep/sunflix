@@ -64,6 +64,7 @@ fun SettingsScreen(
     var bitrate by remember { mutableIntStateOf(settings.maxBitrate) }
     var aiKey by remember { mutableStateOf(settings.openRouterKey) }
     val isAdmin = com.example.sunflix.data.AdminState.isAdmin
+    val pluginOn = com.example.sunflix.data.ServerPlugin.installed
     // Geänderte Schlüssel beim Verlassen automatisch auf den Server (Admin-Konto) übertragen
     val before = remember { com.example.sunflix.data.ConfigSync.snapshot(context) }
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -316,15 +317,42 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
+                val plugin = com.example.sunflix.data.ServerPlugin.info
+                Card("🖥 Sunflix-Plugin auf dem Server") {
+                    if (plugin != null) {
+                        Text("✓ Installiert (Version ${plugin.version}) – alle Schlüssel liegen auf dem Server.",
+                            style = MaterialTheme.typography.bodyMedium, color = SunYellow)
+                        Text(
+                            listOf(
+                                (if (plugin.ai) "✓" else "–") + " KI" + if (plugin.ai) " (${plugin.aiModel})" else "",
+                                (if (plugin.seerr) "✓" else "–") + " Seerr",
+                                (if (plugin.sonarr) "✓" else "–") + " Sonarr",
+                                (if (plugin.radarr) "✓" else "–") + " Radarr",
+                                (if (plugin.sab) "✓" else "–") + " SABnzbd",
+                                (if (plugin.songId) "✓" else "–") + " Song-Erkennung",
+                            ).joinToString("   "),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (isAdmin) Text("Ändern: Emby-Dashboard → Plugins → Sunflix.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text(
+                            "Nicht installiert. Mit dem Plugin trägst du KI-, Seerr-, Sonarr-, Radarr- und SABnzbd-Schlüssel im " +
+                                "Emby-Dashboard ein – die App braucht dann keine Schlüssel mehr.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 if (!isAdmin) SeerrUserCard(settings, store)
 
             }
             if (section == "services") {
-                if (isAdmin) AdminSyncCard(client)
+                if (isAdmin && !pluginOn) AdminSyncCard(client)
 
             }
             if (section == "services") {
-                if (isAdmin) Card("Seerr (Anfragen)") {
+                if (isAdmin && !pluginOn) Card("Seerr (Anfragen)") {
                     var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
                     var seerrKey by remember { mutableStateOf(settings.seerrKey) }
                     SunflixTextField(
@@ -392,7 +420,7 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
-                if (isAdmin) Card("Sonarr · Radarr · SABnzbd") {
+                if (isAdmin && !pluginOn) Card("Sonarr · Radarr · SABnzbd") {
                     Text(
                         "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +
                             "Settings → General, bei SABnzbd unter Config → General.",
@@ -409,10 +437,10 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
-                Card(if (isAdmin) "🎵 Song-Erkennung · 🍼 Jahrgang" else "🍼 Jahrgang") {
+                Card(if (isAdmin && !pluginOn) "🎵 Song-Erkennung · 🍼 Jahrgang" else "🍼 Jahrgang") {
                     var audd by remember { mutableStateOf(settings.auddKey) }
                     var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
-                    if (isAdmin) {
+                    if (isAdmin && !pluginOn) {
                     SunflixTextField(
                         value = audd, onValueChange = { audd = it; settings.auddKey = it },
                         label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
@@ -434,7 +462,7 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
-                if (isAdmin) Card("🤖 KI") {
+                if (isAdmin && !pluginOn) Card("🤖 KI") {
                     var provider by remember { mutableStateOf(settings.aiProvider) }
                     Choice("Claude (Anthropic) – direkt", provider == "anthropic") { provider = "anthropic"; settings.aiProvider = "anthropic" }
                     Choice("OpenRouter – viele Modelle (Gemini, Claude, GPT …)", provider == "openrouter") { provider = "openrouter"; settings.aiProvider = "openrouter" }
@@ -723,7 +751,7 @@ private fun AdminSyncCard(client: EmbyClient) {
 @Composable
 private fun SeerrUserCard(settings: Settings, store: SessionStore) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var url by remember { mutableStateOf(settings.seerrUrl) }
+    var url by remember { mutableStateOf(settings.seerrUrl.ifBlank { com.example.sunflix.data.ServerPlugin.info?.seerrUrl ?: "" }) }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }

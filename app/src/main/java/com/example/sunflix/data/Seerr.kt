@@ -95,10 +95,25 @@ data class SeerrRequest(
 }
 
 /** Client für Seerr / Overseerr / Jellyseerr. */
-class SeerrClient(baseUrl: String, private val apiKey: String, private val cookie: String? = null) {
+class SeerrClient(baseUrl: String, private val apiKey: String, private val cookie: String? = null, private val viaServer: Boolean = false) {
     private val base = baseUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
 
     private suspend fun call(method: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
+        if (viaServer) {
+            val (code, text) = ServerPlugin.proxyBlocking("seerr", method, "/api/v1$path", body?.toString())
+            if (code !in 200..299) {
+                val msg = runCatching { JSONObject(text).optString("message") }.getOrNull()?.ifBlank { null } ?: text.take(120).ifBlank { null }
+                throw EmbyException(
+                    when (code) {
+                        401 -> "Seerr: API-Schlüssel im Sunflix-Plugin ungültig"
+                        403 -> "Seerr: Dafür fehlt die Berechtigung"
+                        409 -> "Wurde schon angefragt"
+                        else -> "Seerr-Fehler ($code)${msg?.let { ": $it" } ?: ""}"
+                    }
+                )
+            }
+            return@withContext text
+        }
         val conn = URL("$base/api/v1$path").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
@@ -268,9 +283,12 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
     companion object {
         /** Admins nutzen den API-Schlüssel, alle anderen ihre eigene Seerr-Anmeldung. */
         fun fromSettings(s: Settings): SeerrClient? {
-            if (s.seerrUrl.isBlank()) return null
-            if (AdminState.isAdmin && s.seerrKey.isNotBlank()) return SeerrClient(s.seerrUrl, s.seerrKey)
-            if (s.seerrCookie.isNotBlank() && s.seerrCookieUser == AdminState.userId) return SeerrClient(s.seerrUrl, "", s.seerrCookie)
+            // Admins: über das Sunflix-Plugin, der Schlüssel bleibt auf dem Server
+            if (ServerPlugin.seerr) return SeerrClient("plugin", "", viaServer = true)
+            val url = s.seerrUrl.ifBlank { ServerPlugin.info?.seerrUrl ?: "" }
+            if (url.isBlank()) return null
+            if (AdminState.isAdmin && s.seerrKey.isNotBlank()) return SeerrClient(url, s.seerrKey)
+            if (s.seerrCookie.isNotBlank() && s.seerrCookieUser == AdminState.userId) return SeerrClient(url, "", s.seerrCookie)
             return null
         }
 

@@ -161,7 +161,11 @@ class Settings(context: Context) {
         set(v) = prefs.edit { putString("anthropicModel", v.trim()) }
 
     /** Schlüssel und Modell des gewählten Anbieters */
-    val aiKey: String get() = if (aiProvider == "anthropic") anthropicKey else openRouterKey
+    val aiKey: String get() = when {
+        ServerPlugin.aiReady -> "server"          // KI läuft über das Sunflix-Plugin auf dem Server
+        aiProvider == "anthropic" -> anthropicKey
+        else -> openRouterKey
+    }
     val aiActiveModel: String get() = if (aiProvider == "anthropic") anthropicModel else aiModel
 
     var aiModel: String

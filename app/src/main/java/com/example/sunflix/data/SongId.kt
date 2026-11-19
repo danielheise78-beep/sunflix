@@ -18,10 +18,11 @@ data class Song(val artist: String, val title: String, val album: String?, val y
 object SongId {
 
     suspend fun recognize(client: EmbyClient, itemId: String, positionMs: Long, apiKey: String): Song? = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein AudD-Schlüssel – bitte in den Einstellungen eintragen")
+        val viaServer = ServerPlugin.songId
+        if (!viaServer && apiKey.isBlank()) throw EmbyException("Kein AudD-Schlüssel – bitte in den Einstellungen eintragen")
         val audio = fetchAudio(client, itemId, positionMs)
         if (audio.size < 20_000) throw EmbyException("Konnte keinen Ton vom Server holen")
-        val result = upload(audio, apiKey)
+        val result = if (viaServer) ServerPlugin.songIdBlocking(audio) else upload(audio, apiKey)
         if (result.optString("status") != "success") {
             throw EmbyException(result.optJSONObject("error")?.optString("error_message") ?: "Erkennung fehlgeschlagen")
         }

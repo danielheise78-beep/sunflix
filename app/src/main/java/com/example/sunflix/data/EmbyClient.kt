@@ -86,6 +86,43 @@ class EmbyClient(
         )
     }
 
+    /** Aufruf des Sunflix-Plugins auf dem Server (GET ohne Body, sonst POST). */
+    suspend fun plugin(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000): String =
+        withContext(Dispatchers.IO) { pluginBlocking(path, body, timeoutMs) }
+
+    /** Wie [plugin], aber blockierend – nur aus einem Hintergrund-Thread aufrufen. */
+    fun pluginBlocking(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000): String {
+        if (cacheOnly) throw EmbyException("Offline")
+        val conn = URL("$api/Sunflix$path").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = if (body == null) "GET" else "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Accept", "application/json")
+            if (isJellyfin) conn.setRequestProperty("Authorization", authHeader())
+            else {
+                conn.setRequestProperty("X-Emby-Authorization", authHeader())
+                token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+            }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) throw EmbyException(
+                when (code) {
+                    404 -> "Sunflix-Plugin ist auf dem Server nicht installiert"
+                    401, 403 -> "Dafür fehlen dir auf dem Server die Rechte"
+                    else -> "Sunflix-Plugin: Fehler ($code)"
+                }
+            )
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private suspend fun callOnce(method: String, path: String, body: JSONObject? = null): String =
         withContext(Dispatchers.IO) {
             val cacheKey = "$baseUrl|$userId|$path"
