@@ -1,0 +1,53 @@
+name: Sunflix Emby-Plugin bauen
+
+# Baut das Emby-Plugin „Sunflix“ (Sunflix.dll) – KI und Dienste laufen über den Server.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugin/**'
+      - '.github/workflows/plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-plugin
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version
+        run: echo "VER=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Bauen
+        working-directory: plugin
+        run: dotnet build -c Release -p:BuildNumber=${{ github.run_number }} -o out
+
+      - name: Paket
+        run: |
+          mkdir dist
+          cp plugin/out/Sunflix.dll dist/Sunflix.dll
+          ls -la dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: plugin-v${{ env.VER }}
+          name: Sunflix Emby-Plugin ${{ env.VER }}
+          make_latest: false
+          body: |
+            Emby-Plugin für Sunflix ${{ env.VER }}
+
+            **Installation:** `Sunflix.dll` in den Plugin-Ordner von Emby kopieren
+            (Docker: meist `/config/plugins`) und Emby neu starten.
+            Danach im Emby-Dashboard → Plugins → **Sunflix** die Schlüssel eintragen.
+          files: dist/Sunflix.dll

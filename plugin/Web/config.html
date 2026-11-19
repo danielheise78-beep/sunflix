@@ -1,0 +1,49 @@
+<div id="SunflixConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-require="emby-input,emby-button,emby-select,emby-checkbox" data-controller="__plugin/sunflixjs">
+    <div data-role="content">
+        <div class="content-primary">
+            <form class="sunflixForm">
+                <div class="verticalSection">
+                    <h2 class="sectionTitle">☀ Sunflix</h2>
+                    <p class="fieldDescription">Alle Schlüssel bleiben auf diesem Server. Die Sunflix-App fragt KI, Seerr, Sonarr, Radarr, SABnzbd und AudD über Emby an – in der App muss nichts mehr eingetragen werden.</p>
+                </div>
+
+                <h3 class="sectionTitle">🤖 KI</h3>
+                <div class="selectContainer">
+                    <select is="emby-select" id="AiProvider" label="Anbieter">
+                        <option value="anthropic">Claude (Anthropic) – direkt</option>
+                        <option value="openrouter">OpenRouter – viele Modelle</option>
+                    </select>
+                </div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="AnthropicKey" label="Claude-API-Schlüssel (sk-ant-…)" autocomplete="off" /></div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="text" id="AnthropicModel" label="Claude-Modell" />
+                    <div class="fieldDescription">claude-haiku-5-5 (günstig, schnell) oder claude-sonnet-5-5 (klüger)</div>
+                </div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="OpenRouterKey" label="OpenRouter-Schlüssel (sk-or-…)" autocomplete="off" /></div>
+                <div class="inputContainer"><input is="emby-input" type="text" id="OpenRouterModel" label="OpenRouter-Modell" /></div>
+
+                <h3 class="sectionTitle">🎬 Seerr (Anfragen)</h3>
+                <div class="inputContainer"><input is="emby-input" type="text" id="SeerrUrl" label="Adresse (z. B. https://seerr.example.org)" /></div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="SeerrKey" label="API-Schlüssel" autocomplete="off" /></div>
+
+                <h3 class="sectionTitle">📺 Sonarr · 🎞 Radarr · ⬇ SABnzbd</h3>
+                <div class="inputContainer"><input is="emby-input" type="text" id="SonarrUrl" label="Sonarr-Adresse" /></div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="SonarrKey" label="Sonarr-API-Schlüssel" autocomplete="off" /></div>
+                <div class="inputContainer"><input is="emby-input" type="text" id="RadarrUrl" label="Radarr-Adresse" /></div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="RadarrKey" label="Radarr-API-Schlüssel" autocomplete="off" /></div>
+                <div class="inputContainer"><input is="emby-input" type="text" id="SabUrl" label="SABnzbd-Adresse" /></div>
+                <div class="inputContainer"><input is="emby-input" type="password" id="SabKey" label="SABnzbd-API-Schlüssel" autocomplete="off" /></div>
+
+                <h3 class="sectionTitle">🎵 Song-Erkennung</h3>
+                <div class="inputContainer"><input is="emby-input" type="password" id="AuddKey" label="AudD-API-Schlüssel (audd.io)" autocomplete="off" /></div>
+
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Speichern</span></button>
+                    <button is="emby-button" type="button" id="btnSunflixTest" class="raised block"><span>Alles testen</span></button>
+                </div>
+                <pre id="sunflixTestResult" style="white-space:pre-wrap;margin-top:1em;"></pre>
+            </form>
+        </div>
+    </div>
+</div>

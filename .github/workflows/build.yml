@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - 'windows/**'
       - '.github/workflows/windows.yml'
+      - 'plugin/**'
+      - '.github/workflows/plugin.yml'
   workflow_dispatch:
 
 permissions:
