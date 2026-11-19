@@ -109,6 +109,8 @@ private fun DetailContent(
             Spacer(Modifier.height(12.dp))
 
             val canResume = item.resumeMs > 60_000 && !item.isIso
+            val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            TvInitialFocus(playFocus, item.id)
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -120,7 +122,8 @@ private fun DetailContent(
                         else -> "▶  Abspielen"
                     },
                     onClick = { Playback.play(context, client, item, if (canResume) item.resumeMs else 0L) },
-                    primary = true
+                    primary = true,
+                    focusRequester = playFocus
                 )
                 if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
                 DownloadSection(client, item)

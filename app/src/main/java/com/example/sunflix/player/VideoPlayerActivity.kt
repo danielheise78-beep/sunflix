@@ -7,6 +7,10 @@ import android.os.Bundle
 import android.app.AlertDialog
 import android.view.Gravity
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -67,6 +71,10 @@ class VideoPlayerActivity : ComponentActivity() {
     private var seriesId: String? = null
 
     private var controlsShown by androidx.compose.runtime.mutableStateOf(false)
+    /** Fernbedienung: kurze Anzeige beim Spulen („⏩ 30 s · 12:30 / 1:45:00“) */
+    private var seekHint by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private var seekHintJob: kotlinx.coroutines.Job? = null
+    private var seekAccum = 0L
     private var droppedFrames = 0
 
     @OptIn(UnstableApi::class)
@@ -261,6 +269,25 @@ class VideoPlayerActivity : ComponentActivity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
                 .apply { setMargins(24, 120, 0, 0) }
         )
+        // Spul-Anzeige in der Bildmitte (Fernbedienung)
+        root.addView(
+            ComposeView(this).apply {
+                setContent {
+                    seekHint?.let { hint ->
+                        androidx.compose.material3.Text(
+                            hint,
+                            androidx.compose.ui.Modifier
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                .padding(horizontal = 22.dp, vertical = 12.dp),
+                            color = androidx.compose.ui.graphics.Color.White,
+                            fontSize = 22.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
         setContentView(root)
         this.playerView = playerView
         // Standbild für die X-Ray-Gesichtserkennung
@@ -268,9 +295,42 @@ class VideoPlayerActivity : ComponentActivity() {
         playerView.requestFocus()
     }
 
-    /** Fernbedienung (Android TV): Tasten an den Player weitergeben, damit Steuerung und Spulen gehen. */
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        playerView?.dispatchKeyEvent(event) == true || super.dispatchKeyEvent(event)
+    /**
+     * Fernbedienung (Android TV): ohne sichtbare Steuerung spult ◀ 10 s zurück, ▶ 30 s vor (gedrückt halten = weiter),
+     * OK pausiert/spielt. Sonst gehen die Tasten an die Player-Steuerung.
+     */
+    @OptIn(UnstableApi::class)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val pv = playerView
+        val exo = pv?.player
+        if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { remoteSeek(exo, -10_000); return true }
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { remoteSeek(exo, 30_000); return true }
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (exo.isPlaying) { exo.pause(); pv.showController() } else exo.play()
+                    return true
+                }
+            }
+        }
+        return pv?.dispatchKeyEvent(event) == true || super.dispatchKeyEvent(event)
+    }
+
+    private fun remoteSeek(exo: Player, delta: Long) {
+        seekAccum = if (seekHint != null && (seekAccum < 0) == (delta < 0)) seekAccum + delta else delta
+        val duration = exo.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = (exo.currentPosition + delta).coerceIn(0L, duration)
+        exo.seekTo(target)
+        val fmt = com.example.sunflix.data.Subtitles::formatTime
+        seekHint = (if (seekAccum < 0) "⏪ " else "⏩ ") + "${kotlin.math.abs(seekAccum) / 1000} s   ·   " + fmt(target) +
+            (if (duration != Long.MAX_VALUE) " / " + fmt(duration) else "")
+        seekHintJob?.cancel()
+        seekHintJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(1300)
+            seekHint = null
+        }
+    }
 
     /** Zeigt die genaue Fehlerursache und bietet die VLC-Engine als Ausweg an. */
     @OptIn(UnstableApi::class)

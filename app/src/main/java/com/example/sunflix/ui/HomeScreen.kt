@@ -1,5 +1,7 @@
 package com.example.sunflix.ui
 
+import androidx.compose.ui.focus.focusRequester
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,11 +14,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     client: EmbyClient,
@@ -34,17 +38,26 @@ fun HomeScreen(
     val resume by rememberCachedLoad(client, refresh, cached = { client.offline().resume() }) { client.resume() }
     val layout = com.example.sunflix.data.AppLayout
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar(title = "Sunflix") {
-            // Sprachsuche direkt von der Startseite
-            if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
-                androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
-            // Favoriten: Stern links neben dem Benutzernamen
-            if (onFavorites != null) TextButton(onClick = onFavorites) { Text("⭐") }
-            if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
-                Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
-            }
+    val tv = isTvDevice()
+    val homeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    TvInitialFocus(homeFocus, libraries is Load.Ok)
+    val actions: @Composable () -> Unit = {
+        // Sprachsuche direkt von der Startseite
+        if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
+            androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
+        // Favoriten: Stern links neben dem Benutzernamen
+        if (onFavorites != null) TextButton(onClick = onFavorites) { Text("⭐") }
+        if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
+            Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
         }
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pinRows = remember(density) { pinnedBringIntoView(with(density) { 44.dp.toPx() }) }
+
+    Column(Modifier.fillMaxSize()) {
+        // Fernseher: oben Bild & Infos zum gewählten Cover, sonst die normale Titelleiste
+        if (tv) TvSpotlightHeader(client, resume.valueOrNull?.firstOrNull(), actions)
+        else TopBar(title = "Sunflix") { actions() }
         // Hinweis, wenn gar keine Cover laden (zur Fehlersuche)
         com.example.sunflix.ui.ImageDiag.lastError?.takeIf { com.example.sunflix.ui.ImageDiag.loaded == 0 }?.let { err ->
             Text(
@@ -54,7 +67,11 @@ fun HomeScreen(
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall
             )
         }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
+                (if (tv) pinRows else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current)
+        ) {
+        Column(Modifier.focusRequester(homeFocus).verticalScroll(rememberScrollState())) {
             when (val libs = libraries) {
                 is Load.Loading, is Load.Err -> {
                     // Solange die Bibliotheken laden: Standard-Reihenfolge
@@ -82,7 +99,7 @@ fun HomeScreen(
                                 SectionTitle("Weiterschauen")
                                 PosterRow(it, client, onOpen)
                             }
-                            e.id == layout.HERO -> HeroBanner(client, onOpen)
+                            e.id == layout.HERO -> if (!tv) HeroBanner(client, onOpen)
                             e.id == layout.ANNIVERSARY -> AnniversaryRow(client, onOpen)
                             e.id == layout.BIRTH_YEAR -> BirthYearRow(client, onOpen)
                             e.id == layout.CHRISTMAS -> if (com.example.sunflix.data.Christmas.isSeason()) {
@@ -112,6 +129,7 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
         }
     }
 }

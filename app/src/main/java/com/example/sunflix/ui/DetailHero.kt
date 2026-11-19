@@ -1,5 +1,15 @@
 package com.example.sunflix.ui
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.ui.focus.onFocusChanged
+
+import androidx.compose.ui.focus.focusRequester
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -106,16 +116,36 @@ fun HeroTitle(client: EmbyClient, item: EmbyItem, logoOwner: Pair<String, String
     )
 }
 
-/** Kompakter Knopf wie in Emby. */
+/** Kompakter Knopf wie in Emby. Fernbedienung: fokussiert weiß mit dunkler Schrift. */
 @Composable
-fun PillButton(text: String, onClick: () -> Unit, primary: Boolean = false, modifier: Modifier = Modifier) {
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    modifier: Modifier = Modifier,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+) {
     val shape = RoundedCornerShape(6.dp)
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, label = "pill")
+    val bg = when {
+        focused -> Color.White
+        primary -> MaterialTheme.colorScheme.primary
+        else -> Color.White.copy(alpha = 0.12f)
+    }
+    val fg = when {
+        focused -> Color(0xFF101013)
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> Color.White
+    }
     Box(
         modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .heightIn(min = 34.dp)
             .clip(shape)
-            .background(if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.12f))
-            .tvFocus(shape)
+            .background(bg)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
@@ -123,8 +153,8 @@ fun PillButton(text: String, onClick: () -> Unit, primary: Boolean = false, modi
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium,
-            color = if (primary) MaterialTheme.colorScheme.onPrimary else Color.White,
+            fontWeight = if (primary || focused) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
             maxLines = 1
         )
     }

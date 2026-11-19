@@ -1,5 +1,9 @@
 package com.example.sunflix.ui
 
+import androidx.compose.ui.focus.focusRestorer
+
+import androidx.compose.ui.focus.focusRequester
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +82,39 @@ fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = compo
             scaleY = scale
         }
         .border(if (focused) 3.dp else 0.dp, if (focused) color else androidx.compose.ui.graphics.Color.Transparent, shape)
+}
+
+/** Läuft die App auf einem Fernseher (Android TV / Fire TV)? */
+@Composable
+fun isTvDevice(): Boolean {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    return (cfg.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+}
+
+/** Fernseher: das gerade fokussierte Cover – die Startseite zeigt dazu oben Bild und Infos. */
+object TvSpotlight {
+    var item by mutableStateOf<EmbyItem?>(null)
+}
+
+/**
+ * Fernseher: beim Weiterdrücken bleibt das fokussierte Element vorn stehen (wie bei Netflix/Google TV)
+ * statt erst am Rand zu scrollen.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun pinnedBringIntoView(leadingPx: Float) = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (size > containerSize) offset else offset - leadingPx
+}
+
+/** Startfokus für die Fernbedienung, sobald ein Bildschirm geladen ist. */
+@Composable
+fun TvInitialFocus(requester: androidx.compose.ui.focus.FocusRequester, key: Any?) {
+    if (!isTvDevice()) return
+    androidx.compose.runtime.LaunchedEffect(key) {
+        kotlinx.coroutines.delay(250)
+        runCatching { requester.requestFocus() }
+    }
 }
 
 /** Zählt hoch, wenn der Bildschirm wieder sichtbar wird (z. B. nach dem Player) – zum Neuladen. */
@@ -217,8 +254,15 @@ fun PosterCard(
 ) {
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     var menu by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "focus")
     Column(
-        sized.tvFocus().combinedClickable(onClick = onClick, onLongClick = { menu = true })
+        sized
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) TvSpotlight.item = item
+            }
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
     ) {
         // Schnellmenü per langem Druck
         QuickMenu(item, client, expanded = menu, onDismiss = { menu = false }, onOpen = onClick)
@@ -226,8 +270,13 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
+                .graphicsLayer {
+                    scaleX = scale; scaleY = scale
+                    shadowElevation = if (focused) 18f else 0f
+                    shape = RoundedCornerShape(8.dp); clip = true
+                }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(if (focused) 3.dp else 0.dp, if (focused) Color0White else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
         ) {
             // Name liegt immer darunter – sichtbar, solange kein Bild da ist oder es fehlt
             Text(
@@ -263,9 +312,11 @@ fun PosterCard(
         Text(
             item.name,
             style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+            color = if (focused) Color0White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(top = if (focused) 8.dp else 5.dp)
         )
         // Zweite Zeile immer reservieren – sonst sind Kacheln unterschiedlich hoch
         Text(
@@ -307,12 +358,15 @@ fun DiscBadge(label: String, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun PosterRow(
     items: List<EmbyItem>,
     client: EmbyClient,
     onOpen: (EmbyItem) -> Unit,
     subtitleOf: (EmbyItem) -> String? = { it.subtitle },
+    /** Fernseher: Startfokus auf diese Reihe */
+    firstFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     if (items.isEmpty()) {
         Text(
@@ -325,15 +379,27 @@ fun PosterRow(
     // Eine Reihe hat immer EIN Format: sobald etwas Querformatiges dabei ist (z. B. Folgen
     // in „Weiterschauen“), werden alle Kacheln quer – Filme bekommen dann ihr Hintergrundbild.
     val wide = items.any { it.isWide }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val tv = isTvDevice()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pin = remember(density) { pinnedBringIntoView(with(density) { 24.dp.toPx() }) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
+            (if (tv) pin else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current)
     ) {
-        items(items, key = { it.id }) {
-            PosterCard(
-                it, client, onClick = { onOpen(it) }, width = if (wide) 200.dp else 120.dp, wide = wide,
-                subtitle = subtitleOf(it)
-            )
+        LazyRow(
+            // Fernseher: beim Zurückkehren in die Reihe wieder auf dem zuletzt gewählten Cover landen
+            modifier = (if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                .then(if (tv) Modifier.focusRestorer() else Modifier),
+            // Etwas Luft, damit das vergrößerte Cover nicht abgeschnitten wird
+            contentPadding = PaddingValues(horizontal = if (tv) 24.dp else 16.dp, vertical = if (tv) 8.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp)
+        ) {
+            items(items, key = { it.id }) {
+                PosterCard(
+                    it, client, onClick = { onOpen(it) }, width = if (wide) 200.dp else 120.dp, wide = wide,
+                    subtitle = subtitleOf(it)
+                )
+            }
         }
     }
     Spacer(Modifier.height(4.dp))

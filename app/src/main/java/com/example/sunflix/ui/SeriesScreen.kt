@@ -144,6 +144,8 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val target = next ?: all.firstOrNull()
+            val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            TvInitialFocus(playFocus, s.id)
             if (target != null) {
                 val label = "S${target.parentIndexNumber ?: "?"} F${target.indexNumber ?: "?"}"
                 PillButton(
@@ -153,7 +155,8 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
                         else -> "▶  $label ansehen"
                     },
                     onClick = { Playback.play(context, client, target, if (target.resumeMs > 60_000) target.resumeMs else 0L) },
-                    primary = true
+                    primary = true,
+                    focusRequester = playFocus
                 )
             }
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
