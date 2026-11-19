@@ -1,0 +1,13 @@
+services:
+  sunflix-server:
+    image: ghcr.io/danielheise78-beep/sunflix-server:latest
+    container_name: sunflix-server
+    restart: unless-stopped
+    ports:
+      - "8090:8080"          # Weboberfläche: http://<server>:8090
+    volumes:
+      - ./sunflix-server:/config
+    environment:
+      - TZ=Europe/Berlin
+    # Am besten im selben Docker-Netzwerk wie Emby, Seerr, Sonarr … –
+    # dann reichen interne Adressen wie http://emby:8096

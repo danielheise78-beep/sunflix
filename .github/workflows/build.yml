@@ -9,6 +9,8 @@ on:
       - 'windows/**'
       - '.github/workflows/windows.yml'
       - 'plugin/**'
+      - 'server/**'
+      - '.github/workflows/server.yml'
       - '.github/workflows/plugin.yml'
   workflow_dispatch:
 

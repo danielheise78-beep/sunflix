@@ -87,14 +87,20 @@ class EmbyClient(
     }
 
     /** Aufruf des Sunflix-Plugins auf dem Server (GET ohne Body, sonst POST). */
-    suspend fun plugin(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000): String =
-        withContext(Dispatchers.IO) { pluginBlocking(path, body, timeoutMs) }
+    suspend fun plugin(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, base: String? = null): String =
+        withContext(Dispatchers.IO) { pluginBlocking(path, body, timeoutMs, base) }
+
+    /** Schema + Host der Emby-Adresse (für die automatische Suche nach dem Sunflix-Server). */
+    val origin: String get() = ServerAddress.map(baseUrl).let { u ->
+        runCatching { java.net.URI(u).let { "${it.scheme}://${it.authority}" } }.getOrDefault(u)
+    }
 
     /** Wie [plugin], aber blockierend – nur aus einem Hintergrund-Thread aufrufen. */
-    fun pluginBlocking(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000): String {
+    fun pluginBlocking(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, base: String? = null): String {
         if (cacheOnly) throw EmbyException("Offline")
-        val conn = URL("$api/Sunflix$path").openConnection() as HttpURLConnection
+        val conn = URL("${base ?: api}/Sunflix$path").openConnection() as HttpURLConnection
         try {
+            userId?.let { conn.setRequestProperty("X-Sunflix-User", it) }
             conn.requestMethod = if (body == null) "GET" else "POST"
             conn.connectTimeout = 10_000
             conn.readTimeout = timeoutMs
@@ -112,7 +118,7 @@ class EmbyClient(
             val code = conn.responseCode
             if (code !in 200..299) throw EmbyException(
                 when (code) {
-                    404 -> "Sunflix-Plugin ist auf dem Server nicht installiert"
+                    404 -> if (base != null) "Sunflix-Server nicht gefunden" else "Sunflix-Plugin ist auf dem Server nicht installiert"
                     401, 403 -> "Dafür fehlen dir auf dem Server die Rechte"
                     else -> "Sunflix-Plugin: Fehler ($code)"
                 }

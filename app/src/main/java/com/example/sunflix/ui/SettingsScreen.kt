@@ -318,9 +318,14 @@ fun SettingsScreen(
             }
             if (section == "services") {
                 val plugin = com.example.sunflix.data.ServerPlugin.info
-                Card("🖥 Sunflix-Plugin auf dem Server") {
+                Card("🖥 Sunflix-Server") {
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    var serverUrl by remember { mutableStateOf(settings.sunflixServer) }
+                    var checking by remember { mutableStateOf(false) }
                     if (plugin != null) {
-                        Text("✓ Installiert (Version ${plugin.version}) – alle Schlüssel liegen auf dem Server.",
+                        Text(
+                            (if (com.example.sunflix.data.ServerPlugin.isContainer) "✓ Sunflix-Server (Docker) verbunden" else "✓ Emby-Plugin aktiv") +
+                                " · Version ${plugin.version} – alle Schlüssel liegen auf dem Server.",
                             style = MaterialTheme.typography.bodyMedium, color = SunYellow)
                         Text(
                             listOf(
@@ -330,18 +335,40 @@ fun SettingsScreen(
                                 (if (plugin.radarr) "✓" else "–") + " Radarr",
                                 (if (plugin.sab) "✓" else "–") + " SABnzbd",
                                 (if (plugin.songId) "✓" else "–") + " Song-Erkennung",
+                                (if (plugin.youTube) "✓" else "–") + " YouTube",
                             ).joinToString("   "),
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (isAdmin) Text("Ändern: Emby-Dashboard → Plugins → Sunflix.", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text(
-                            "Nicht installiert. Mit dem Plugin trägst du KI-, Seerr-, Sonarr-, Radarr- und SABnzbd-Schlüssel im " +
-                                "Emby-Dashboard ein – die App braucht dann keine Schlüssel mehr.",
+                            "Nicht gefunden. Mit dem Sunflix-Server (Docker) oder dem Emby-Plugin liegen alle Schlüssel auf dem Server – " +
+                                "die App braucht dann keine.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    SunflixTextField(
+                        value = serverUrl, onValueChange = { serverUrl = it }, singleLine = true,
+                        label = { Text("Adresse des Sunflix-Servers (leer = automatisch)") },
+                        placeholder = { Text("https://sunflix.example.org") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        androidx.compose.material3.OutlinedButton(enabled = !checking, onClick = {
+                            settings.sunflixServer = serverUrl
+                            checking = true
+                            scope.launch {
+                                runCatching { com.example.sunflix.data.ServerPlugin.detect(client, serverUrl) }
+                                checking = false
+                            }
+                        }) { Text(if (checking) "Suche …" else "Verbinden") }
+                        val web = com.example.sunflix.data.ServerPlugin.containerUrl
+                        if (isAdmin && web != null) androidx.compose.material3.OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("$web/"))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }) { Text("🖥 Weboberfläche") }
                     }
                 }
                 if (!isAdmin) SeerrUserCard(settings, store)
@@ -381,7 +408,10 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
-                if (isAdmin) Card("🎄 Weihnachtsfilme") {
+                if (isAdmin && com.example.sunflix.data.ServerPlugin.info?.christmasServer == true) Card("🎄 Weihnachtsfilme") {
+                    Text("Läuft automatisch auf dem Sunflix-Server – Einstellungen dort unter „Automatik“.",
+                        style = MaterialTheme.typography.bodySmall, color = SunYellow)
+                } else if (isAdmin) Card("🎄 Weihnachtsfilme") {
                     val xmas = com.example.sunflix.data.Christmas
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     var auto by remember { mutableStateOf(xmas.enabled(context)) }

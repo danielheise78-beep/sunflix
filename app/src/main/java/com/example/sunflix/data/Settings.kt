@@ -79,6 +79,11 @@ class Settings(context: Context) {
         get() = prefs.getString("seerrCookieUser", "") ?: ""
         set(v) = prefs.edit { putString("seerrCookieUser", v) }
 
+    /** Adresse des Sunflix-Servers (Docker). Leer = automatisch unter <Emby-Adresse>/sunflix suchen. */
+    var sunflixServer: String
+        get() = prefs.getString("sunflixServer", "") ?: ""
+        set(v) = prefs.edit { putString("sunflixServer", v.trim().trimEnd('/')) }
+
     var seerrUrl: String
         get() = prefs.getString("seerrUrl", "") ?: ""
         set(v) = prefs.edit { putString("seerrUrl", v.trim()) }

@@ -58,6 +58,7 @@ object Christmas {
 
     /** Automatischer Lauf beim App-Start (Administrator, höchstens alle 20 Stunden). */
     suspend fun autoRun(context: Context, client: EmbyClient) {
+        if (ServerPlugin.info?.christmasServer == true) return   // läuft schon auf dem Sunflix-Server
         if (!AdminState.isAdmin || !enabled(context) || !isLoadingSeason() || running) return
         val last = prefs(context).getLong("last", 0L)
         if (System.currentTimeMillis() - last < 20 * 3600_000L) return
