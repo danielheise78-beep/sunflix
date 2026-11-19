@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
@@ -30,6 +31,8 @@ namespace Sunflix.Api
         public bool Radarr { get; set; }
         public bool Sab { get; set; }
         public bool SongId { get; set; }
+        public bool YouTube { get; set; }
+        public List<string> YouTubeChannels { get; set; }
     }
 
     [Route("/Sunflix/Ai", "POST", Summary = "KI-Anfrage über den Server")]
@@ -70,6 +73,14 @@ namespace Sunflix.Api
         public string AudioBase64 { get; set; }
     }
 
+    [Route("/Sunflix/YouTube", "POST", Summary = "YouTube Data API über den Server")]
+    [Authenticated]
+    public class YouTubeRequest : IReturn<ProxyResponse>
+    {
+        /// <summary>z. B. /search?part=snippet&amp;q=…</summary>
+        public string Path { get; set; }
+    }
+
     [Route("/Sunflix/Test", "POST", Summary = "Alle eingerichteten Dienste testen")]
     [Authenticated(Roles = "Admin")]
     public class TestRequest : IReturn<TestResponse> { }
@@ -98,6 +109,10 @@ namespace Sunflix.Api
                 Radarr = Has(c.RadarrUrl, c.RadarrKey),
                 Sab = Has(c.SabUrl, c.SabKey),
                 SongId = !string.IsNullOrWhiteSpace(c.AuddKey),
+                YouTube = !string.IsNullOrWhiteSpace(c.YouTubeKey),
+                YouTubeChannels = (c.YouTubeChannels ?? "")
+                    .Split(new[] { ',', '\n', '\r', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
             };
         }
 
@@ -182,6 +197,32 @@ namespace Sunflix.Api
             }
         }
 
+        private static readonly string[] YouTubeAllowed = { "/search", "/videos", "/channels", "/playlistItems", "/videoCategories" };
+
+        public async Task<object> Post(YouTubeRequest request)
+        {
+            var c = Config;
+            if (string.IsNullOrWhiteSpace(c.YouTubeKey))
+                return new ProxyResponse { Status = 503, Body = "Im Sunflix-Plugin ist kein YouTube-Schlüssel eingetragen" };
+            var path = request.Path ?? "";
+            if (!YouTubeAllowed.Any(a => path.StartsWith(a + "?")) || path.Contains("://"))
+                return new ProxyResponse { Status = 400, Body = "Ungültige YouTube-Anfrage" };
+            try
+            {
+                var url = "https://www.googleapis.com/youtube/v3" + path + "&key=" + Uri.EscapeDataString(c.YouTubeKey.Trim());
+                var resp = await Http.Client.GetAsync(url).ConfigureAwait(false);
+                return new ProxyResponse
+                {
+                    Status = (int)resp.StatusCode,
+                    Body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false)
+                };
+            }
+            catch (Exception e)
+            {
+                return new ProxyResponse { Status = 502, Body = "YouTube nicht erreichbar: " + e.Message };
+            }
+        }
+
         public async Task<object> Post(TestRequest request)
         {
             var c = Config;
@@ -203,6 +244,18 @@ namespace Sunflix.Api
             await Check(sb, "Radarr", "radarr", c.RadarrUrl, c.RadarrKey, "/api/v3/system/status").ConfigureAwait(false);
             await Check(sb, "SABnzbd", "sabnzbd", c.SabUrl, c.SabKey, "/api?output=json&mode=version").ConfigureAwait(false);
             sb.AppendLine(string.IsNullOrWhiteSpace(c.AuddKey) ? "– AudD: kein Schlüssel" : "• AudD: Schlüssel eingetragen");
+            if (string.IsNullOrWhiteSpace(c.YouTubeKey)) sb.AppendLine("– YouTube: kein Schlüssel");
+            else
+            {
+                try
+                {
+                    var r = await Http.Client.GetAsync("https://www.googleapis.com/youtube/v3/videoCategories?part=snippet&regionCode=DE&key=" +
+                        Uri.EscapeDataString(c.YouTubeKey.Trim())).ConfigureAwait(false);
+                    var code = (int)r.StatusCode;
+                    sb.AppendLine(code >= 200 && code < 300 ? "✓ YouTube" : code == 400 || code == 403 ? "✗ YouTube: Schlüssel ungültig oder API nicht aktiviert" : $"✗ YouTube: Fehler {code}");
+                }
+                catch (Exception e) { sb.AppendLine("✗ YouTube: nicht erreichbar (" + e.Message + ")"); }
+            }
             return new TestResponse { Report = sb.ToString().Trim() };
         }
 

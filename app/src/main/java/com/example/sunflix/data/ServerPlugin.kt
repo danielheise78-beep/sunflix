@@ -22,6 +22,8 @@ object ServerPlugin {
         val radarr: Boolean,
         val sab: Boolean,
         val songId: Boolean,
+        val youTube: Boolean = false,
+        val youTubeChannels: List<String> = emptyList(),
     )
 
     @Volatile private var client: EmbyClient? = null
@@ -52,6 +54,8 @@ object ServerPlugin {
                 radarr = o.optBoolean("Radarr"),
                 sab = o.optBoolean("Sab"),
                 songId = o.optBoolean("SongId"),
+                youTube = o.optBoolean("YouTube"),
+                youTubeChannels = o.optJSONArray("YouTubeChannels")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
             )
         }.getOrNull()
     }
@@ -82,6 +86,12 @@ object ServerPlugin {
         val req = JSONObject().put("Service", service).put("Method", method).put("Path", path)
         if (body != null) req.put("Body", body)
         val r = JSONObject(c().pluginBlocking("/Proxy", req, 60_000))
+        return r.optInt("Status") to r.optString("Body")
+    }
+
+    /** YouTube Data API über den Server (Schlüssel bleibt dort). Liefert Status und Antwort. */
+    fun youTubeBlocking(path: String): Pair<Int, String> {
+        val r = JSONObject(c().pluginBlocking("/YouTube", JSONObject().put("Path", path), 30_000))
         return r.optInt("Status") to r.optString("Body")
     }
 

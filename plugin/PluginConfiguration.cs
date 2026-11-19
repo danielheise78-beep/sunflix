@@ -20,5 +20,10 @@ namespace Sunflix
         public string SabUrl { get; set; } = "";
         public string SabKey { get; set; } = "";
         public string AuddKey { get; set; } = "";
+
+        /// <summary>YouTube Data API v3 (Google Cloud Console)</summary>
+        public string YouTubeKey { get; set; } = "";
+        /// <summary>Lieblingskanäle, eine pro Zeile oder mit Komma: @handle oder Kanal-ID</summary>
+        public string YouTubeChannels { get; set; } = "";
     }
 }

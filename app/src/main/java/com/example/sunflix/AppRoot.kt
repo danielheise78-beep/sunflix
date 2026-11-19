@@ -90,6 +90,7 @@ enum class Tab(val label: String, val icon: String) {
     Discover("Entdecken", "🧭"),
     Ai("KI", "✨"),
     Tv("TV", "📺"),
+    YouTube("YouTube", "▶️"),
     Downloads("Downloads", "⬇️"),
     Settings("Einstellungen", "⚙️"),
 }
@@ -238,6 +239,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         onNavigate = { push(Screen.DiscoverPage(it)) }
                     )
                     Tab.Tv -> com.example.sunflix.ui.TvScreen(client)
+                    Tab.YouTube -> com.example.sunflix.ui.YouTubeScreen()
                     Tab.Downloads -> com.example.sunflix.ui.DownloadsScreen()
                     Tab.Settings -> SettingsScreen(client, store, onLogout, onSwitchProfile = onSwitchProfile, onServerStatus = { push(Screen.ServerStatus) },
                         onGapFinder = { push(Screen.GapFinder) }, onDoctor = { push(Screen.Doctor) },

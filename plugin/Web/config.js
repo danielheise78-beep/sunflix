@@ -3,7 +3,7 @@ define(['loading', 'emby-input', 'emby-button', 'emby-select', 'emby-checkbox'],
 
     var pluginId = '6a3c2f1e-5b7d-4e0a-9c41-2f8d7e3b1a90';
     var fields = ['AiProvider', 'AnthropicKey', 'AnthropicModel', 'OpenRouterKey', 'OpenRouterModel',
-        'SeerrUrl', 'SeerrKey', 'SonarrUrl', 'SonarrKey', 'RadarrUrl', 'RadarrKey', 'SabUrl', 'SabKey', 'AuddKey'];
+        'SeerrUrl', 'SeerrKey', 'SonarrUrl', 'SonarrKey', 'RadarrUrl', 'RadarrKey', 'SabUrl', 'SabKey', 'AuddKey', 'YouTubeKey', 'YouTubeChannels'];
 
     function load(view) {
         loading.show();

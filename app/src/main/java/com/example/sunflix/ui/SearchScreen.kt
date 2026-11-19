@@ -149,6 +149,7 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                             if (list.isEmpty()) Text("Nicht in deiner Sammlung.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // Immer auch bei Seerr suchen: was noch fehlt, kann direkt angefragt werden
                             SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) }, hideAvailable = list.isNotEmpty())
+                            YouTubeSearchSection(query.trim())
                             if (list.isNotEmpty()) {
                                 Text("In deiner Sammlung", Modifier.padding(start = 16.dp, top = 8.dp), fontWeight = FontWeight.SemiBold)
                                 ItemGrid(list, client, onOpen)

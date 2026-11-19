@@ -38,6 +38,15 @@
                 <h3 class="sectionTitle">🎵 Song-Erkennung</h3>
                 <div class="inputContainer"><input is="emby-input" type="password" id="AuddKey" label="AudD-API-Schlüssel (audd.io)" autocomplete="off" /></div>
 
+                <h3 class="sectionTitle">▶ YouTube</h3>
+                <div class="inputContainer">
+                    <input is="emby-input" type="password" id="YouTubeKey" label="YouTube-API-Schlüssel" autocomplete="off" />
+                    <div class="fieldDescription">Kostenlos in der Google Cloud Console: Projekt anlegen → „YouTube Data API v3“ aktivieren → Anmeldedaten → API-Schlüssel.</div>
+                </div>
+                <div class="inputContainer">
+                    <label for="YouTubeChannels" class="inputLabel">Lieblingskanäle (einer pro Zeile, z. B. @MrBeast)</label><textarea id="YouTubeChannels" rows="4" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);color:inherit;border:0;border-radius:3px;padding:.6em;font:inherit"></textarea>
+                </div>
+
                 <div>
                     <button is="emby-button" type="submit" class="raised button-submit block"><span>Speichern</span></button>
                     <button is="emby-button" type="button" id="btnSunflixTest" class="raised block"><span>Alles testen</span></button>
