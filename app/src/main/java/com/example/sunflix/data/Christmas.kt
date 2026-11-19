@@ -41,6 +41,9 @@ object Christmas {
     private fun isLoadingSeason(today: LocalDate = LocalDate.now()): Boolean =
         today.monthValue == 11 || (today.monthValue == 12 && today.dayOfMonth <= 24)
 
+    private val SEARCH_TERMS = listOf("Weihnachten", "Christmas", "Xmas", "Santa", "Grinch", "Nikolaus", "Christkind", "Weihnachtsmann")
+    private val TITLE_REGEX = Regex("weihnacht|christmas|xmas|x-mas|santa|grinch|nikolaus|christkind|noel|nöel|rentier|reindeer|mistletoe|mistelzweig", RegexOption.IGNORE_CASE)
+
     private val TITLE_TERMS = listOf("Weihnacht", "Christmas", "Xmas", "Grinch", "Santa Clause", "Nikolaus", "Christkind")
 
     /** Inhalt für die Startseite: die Sammlung, sonst Titelsuche. */
@@ -73,7 +76,16 @@ object Christmas {
 
             // 1) Weihnachtsfilme laut TMDB (beliebteste zuerst)
             val christmas = seerr?.let { s ->
-                runCatching { s.byKeyword("christmas", pages = 15, includeTv = false) }.getOrDefault(emptyList())
+                status = "🎄 Frage TMDB …"
+                val byKw = runCatching { s.byKeyword("christmas", pages = 15, includeTv = false) }.getOrDefault(emptyList())
+                // Zusätzlich die Titelsuche – findet viele, die kein Schlagwort haben
+                val byTitle = SEARCH_TERMS.flatMap { t ->
+                    status = "🎄 Suche „$t“ …"
+                    runCatching { s.search(t, pages = 5) }.getOrDefault(emptyList())
+                        .filter { it.type == "movie" && TITLE_REGEX.containsMatchIn(it.title) }
+                }
+                // Beliebteste (meiste Stimmen) zuerst
+                (byKw + byTitle).distinctBy { it.tmdbId }.sortedByDescending { it.votes }
             }.orEmpty()
 
             // 2) Die besten N sollen da sein – fehlende anfragen
