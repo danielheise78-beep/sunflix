@@ -79,10 +79,15 @@ object Christmas {
             // 2) Die besten N sollen da sein – fehlende anfragen
             var requested = 0
             var failed = 0
+            var good = 0; var have = 0; var pending = 0
             if (seerr != null) {
+                // Ohne Bewertung (Feld fehlt) nicht aussortieren
                 val top = christmas
-                    .filter { (it.rating ?: 0.0) >= minRating(context) && it.votes >= 50 }
+                    .filter { it.rating == null || it.rating == 0.0 || (it.rating >= minRating(context) && it.votes >= 30) }
                     .take(target(context))
+                good = top.size
+                have = top.count { it.available || it.partially || it.tmdbId in inLibrary }
+                pending = top.count { it.requested && !(it.available || it.partially || it.tmdbId in inLibrary) }
                 val missing = top.filter { !it.available && !it.requested && !it.partially && it.tmdbId !in inLibrary }
                 missing.forEachIndexed { i, m ->
                     status = "🎄 Frage an (${i + 1}/${missing.size}): ${m.title}"
@@ -93,7 +98,7 @@ object Christmas {
             // 3) Alles Vorhandene in die Sammlung sortieren
             status = "🎄 Sortiere in die Sammlung …"
             val ids = LinkedHashSet<String>()
-            christmas.forEach { m -> inLibrary[m.tmdbId]?.let(ids::add) }
+            christmas.forEach { m -> (inLibrary[m.tmdbId] ?: m.serverItemId?.takeIf { m.available || m.partially })?.let(ids::add) }
             TITLE_TERMS.forEach { t -> runCatching { client.searchMovies(t) }.getOrNull()?.forEach { ids += it.id } }
             var added = 0
             if (ids.isNotEmpty()) {
@@ -115,7 +120,8 @@ object Christmas {
                 append("✓ ${ids.size} Weihnachtsfilme in der Sammlung")
                 if (added > 0) append(" (+$added neu)")
                 if (seerr == null) append(" · Seerr nicht eingerichtet – es wird nichts nachgeladen")
-                else append(" · TMDB kennt ${christmas.size} · $requested neu angefragt")
+                else append("\nTMDB: ${christmas.size} gefunden · $good mit genug ★ · $have schon da · $pending bereits angefragt · $requested neu angefragt")
+                append("\nBibliothek: ${inLibrary.size} Filme mit TMDB-Kennung")
                 if (failed > 0) append(" · $failed Anfragen fehlgeschlagen")
             }
             prefs(context).edit { putLong("last", System.currentTimeMillis()); putString("status", result) }
