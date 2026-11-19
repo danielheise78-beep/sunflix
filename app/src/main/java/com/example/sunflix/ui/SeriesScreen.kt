@@ -75,21 +75,16 @@ fun SeriesScreen(
                     item { Header(client, s, next, all) }
                     if (seasons.isNotEmpty()) item {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(seasons) { nr ->
                                 val eps = all.filter { it.parentIndexNumber == nr }
                                 val done = eps.isNotEmpty() && eps.all { it.played }
-                                FilterChip(
-                                    selected = nr == season,
+                                PillButton(
+                                    (if (nr == 0) "Specials" else "Staffel $nr") + if (done) " ✓" else "",
                                     onClick = { season = nr },
-                                    label = { Text((if (nr == 0) "Specials" else "Staffel $nr") + if (done) " ✓" else "") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
+                                    primary = nr == season
                                 )
                             }
                         }
@@ -99,7 +94,7 @@ fun SeriesScreen(
                         val seen = list.count { it.played }
                         Text(
                             "${list.size} Folgen · $seen gesehen",
-                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            Modifier.padding(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -115,19 +110,11 @@ fun SeriesScreen(
                 }
             }
         }
-        TopBarOverlay(onBack)
+        BackOverlay(onBack)
     }
 }
 
-@Composable
-private fun TopBarOverlay(onBack: () -> Unit) {
-    Box(
-        Modifier.statusBarsPadding().padding(10.dp).size(40.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.5f)).tvFocus(CircleShape).clickable(onClick = onBack),
-        contentAlignment = Alignment.Center
-    ) { Text("←", color = Color.White, style = MaterialTheme.typography.titleLarge) }
-}
-
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<EmbyItem>) {
     val context = LocalContext.current
@@ -135,21 +122,9 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
     var fav by remember(s.id) { mutableStateOf(s.favorite) }
     var expanded by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-        s.backdropImage?.let { (type, imageId, tag) ->
-            AsyncImage(client.imageUrl(imageId, tag, type, maxHeight = 1080), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        TrailerBackdrop(client, s, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 150f)))
-        // Logo oder Titel unten links
-        Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-            if (s.logoTag != null) AsyncImage(
-                client.imageUrl(s.id, s.logoTag, "Logo", maxHeight = 200), s.name,
-                Modifier.height(70.dp).widthIn(max = 280.dp), contentScale = ContentScale.Fit
-            ) else Text(s.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color.White)
-        }
-    }
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    DetailHero(client, s) {
+        HeroTitle(client, s)
+        Spacer(Modifier.height(6.dp))
         val seasonsCount = all.mapNotNull { it.parentIndexNumber }.filter { it > 0 }.distinct().size
         Text(
             listOfNotNull(
@@ -161,33 +136,34 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (s.genres.isNotEmpty()) Text(s.genres.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (s.genres.isNotEmpty()) Text(s.genres.take(4).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             val target = next ?: all.firstOrNull()
-            if (target != null) Button(
-                onClick = { Playback.play(context, client, target, if (target.resumeMs > 60_000) target.resumeMs else 0L) },
-                modifier = Modifier.tvFocus(RoundedCornerShape(24.dp))
-            ) {
+            if (target != null) {
                 val label = "S${target.parentIndexNumber ?: "?"} F${target.indexNumber ?: "?"}"
-                Text(
+                PillButton(
                     when {
-                        next == null -> "▶ Abspielen"
-                        target.resumeMs > 60_000 -> "▶ $label fortsetzen"
-                        else -> "▶ $label ansehen"
+                        next == null -> "▶  Abspielen"
+                        target.resumeMs > 60_000 -> "▶  $label fortsetzen"
+                        else -> "▶  $label ansehen"
                     },
-                    fontWeight = FontWeight.Bold
+                    onClick = { Playback.play(context, client, target, if (target.resumeMs > 60_000) target.resumeMs else 0L) },
+                    primary = true
                 )
             }
-            OutlinedButton(
-                onClick = { scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } } },
-                modifier = Modifier.tvFocus(RoundedCornerShape(24.dp))
-            ) { Text(if (fav) "★" else "☆") }
+            PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
+                scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
+            })
         }
         next?.let {
             Text(
                 "Als Nächstes: ${it.name}",
-                Modifier.padding(top = 6.dp),
+                Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = SunYellow,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -196,13 +172,13 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
         s.overview?.let {
             Text(
                 it,
-                Modifier.padding(top = 10.dp).clickable { expanded = !expanded },
+                Modifier.padding(top = 8.dp).clickable { expanded = !expanded },
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -210,15 +186,16 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
 private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onOpen: () -> Unit) {
     val context = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(horizontal = if (isWideLayout()) 34.dp else 12.dp, vertical = 3.dp)
+            .widthIn(max = 1000.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(if (highlight) SunYellow.copy(alpha = 0.10f) else Color.Transparent)
-            .tvFocus(RoundedCornerShape(12.dp))
+            .tvFocus(RoundedCornerShape(8.dp))
             .clickable(onClick = onOpen)
             .padding(6.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             val img = ep.primaryTag?.let { client.imageUrl(ep.id, it, maxHeight = 300) }
                 ?: ep.backdropImage?.let { (t, id, tag) -> client.imageUrl(id, tag, t, maxHeight = 300) }
             if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -241,7 +218,8 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
         Column(Modifier.weight(1f)) {
             Text(
                 "${ep.indexNumber?.let { "$it. " } ?: ""}${ep.name}",
-                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall
             )
             Text(
                 listOfNotNull(ep.runtimeMinutes?.let { "$it Min." }, ep.premiereDate?.take(4)).joinToString(" · "),
@@ -249,7 +227,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             ep.overview?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

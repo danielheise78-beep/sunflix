@@ -147,28 +147,27 @@ fun DownloadSection(client: EmbyClient, item: EmbyItem) {
     val state = remember(entry, tick) { entry?.let { Downloads.state(context, it) } }
     LaunchedEffect(entry, state?.done) { while (entry != null && state?.done != true) { delay(2_000); tick++ } }
 
-    Spacer(Modifier.height(8.dp))
     when {
-        entry == null -> OutlinedButton(onClick = { choose = true }, modifier = Modifier.fillMaxWidth()) { Text("⬇ Herunterladen") }
+        entry == null -> PillButton("⬇ Herunterladen", { choose = true })
         state?.done == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("✓ Offline verfügbar", color = SunYellow, modifier = Modifier.weight(1f))
-            TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Löschen") }
+            Text("✓ Offline", color = SunYellow, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Löschen", style = MaterialTheme.typography.labelMedium) }
         }
         state?.failed == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Download fehlgeschlagen", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-            TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Entfernen") }
+            Text("Download fehlgeschlagen", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Entfernen", style = MaterialTheme.typography.labelMedium) }
         }
-        else -> Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(150.dp)) {
                 Text(
                     "⬇ Lädt … " + if ((state?.total ?: 0) > 0) "${((state?.progress ?: 0f) * 100).toInt()} %" else "",
-                    modifier = Modifier.weight(1f)
+                    style = MaterialTheme.typography.labelLarge
                 )
-                TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Abbrechen") }
+                if ((state?.total ?: 0) > 0) LinearProgressIndicator(
+                    progress = { state?.progress ?: 0f }, color = SunYellow, modifier = Modifier.fillMaxWidth()
+                )
             }
-            if ((state?.total ?: 0) > 0) LinearProgressIndicator(
-                progress = { state?.progress ?: 0f }, color = SunYellow, modifier = Modifier.fillMaxWidth()
-            )
+            TextButton(onClick = { Downloads.delete(context, item.id); tick++ }) { Text("Abbrechen", style = MaterialTheme.typography.labelMedium) }
         }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

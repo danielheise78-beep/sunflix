@@ -61,22 +61,18 @@ fun DetailScreen(
 ) {
     val refresh = rememberResumeCounter()
     val state by rememberLoad(itemId, refresh) { client.itemWithPeople(itemId) }
-    Column(Modifier.fillMaxSize()) {
-        TopBar(title = state.valueOrNull?.name ?: "", onBack = onBack)
+    Box(Modifier.fillMaxSize()) {
         LoadView(state) { item ->
-            // Farbstimmung des Covers übernehmen
             val tint = rememberCoverColor(item.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
             CoverTinted(tint) {
-                Box(Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf((tint ?: Color.Transparent).copy(alpha = 0.22f), Color.Transparent))
-                )) {
-                    DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages)
-                }
+                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages)
             }
         }
+        BackOverlay(onBack)
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DetailContent(
     client: EmbyClient,
@@ -88,66 +84,70 @@ private fun DetailContent(
     onImages: ((EmbyItem, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val wide = isWideLayout()
+    val isVideo = (item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder
+    var chaptersOpen by remember { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        // Hintergrundbild mit Verlauf
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            item.backdropImage?.let { (type, imageId, tag) ->
-                AsyncImage(
-                    model = client.imageUrl(imageId, tag, type, 720),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            // Stummer Trailer, falls vorhanden
-            TrailerBackdrop(client, item, Modifier.fillMaxSize())
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 200f)
-                )
-            )
-        }
-
-        Column(Modifier.padding(horizontal = 16.dp).widthIn(max = 900.dp)) {
-            Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        DetailHero(client, item) {
+            if (item.type == "Episode" && item.seriesName != null) Text(item.seriesName!!, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            HeroTitle(client, item)
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val meta = listOfNotNull(
-                    item.subtitle,
-                    item.runtimeMinutes?.let { "$it Min." }
-                ).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (item.type == "Episode") item.parentIndexNumber?.let { sn -> item.indexNumber?.let { "S$sn E$it" } } else item.subtitle,
+                    item.officialRating,
+                    item.runtimeMinutes?.let { "$it Min." },
+                    item.communityRating?.let { "★ %.1f".format(java.util.Locale.GERMANY, it) },
+                ).joinToString("  ·  ")
+                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 item.discLabel?.let { DiscBadge(it) }
+                if (item.played) Text("✓ Gesehen", color = SunYellow, style = MaterialTheme.typography.labelMedium)
             }
-            Spacer(Modifier.height(16.dp))
+            if (item.genres.isNotEmpty()) Text(item.genres.take(4).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Spacer(Modifier.height(12.dp))
 
             val canResume = item.resumeMs > 60_000 && !item.isIso
-            Button(
-                onClick = { Playback.play(context, client, item, if (canResume) item.resumeMs else 0L) },
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
+                PillButton(
                     when {
-                        item.isIso -> "▶  Disc mit Menü abspielen"
-                        canResume -> "▶  Fortsetzen ab ${com.example.sunflix.data.Subtitles.formatTime(item.resumeMs)}"
+                        item.isIso -> "▶  Disc mit Menü"
+                        canResume -> "▶  Fortsetzen ${com.example.sunflix.data.Subtitles.formatTime(item.resumeMs)}"
                         else -> "▶  Abspielen"
                     },
-                    fontWeight = FontWeight.Bold
+                    onClick = { Playback.play(context, client, item, if (canResume) item.resumeMs else 0L) },
+                    primary = true
                 )
+                if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
+                DownloadSection(client, item)
+                if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
+                if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))
+                    PillButton("🎬 Szene", { onSceneSearch(item) })
+                if (onQuiz != null && isVideo) PillButton("❓ Quiz", { onQuiz(item) })
+                if (onSimilar != null) PillButton("✨ Ähnliches", { onSimilar(item) })
+                // VLC nur versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
+                if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) Box {
+                    var more by remember { mutableStateOf(false) }
+                    PillButton("⋯", { more = true })
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("▶ Mit VLC-Engine abspielen") },
+                            onClick = { more = false; Playback.playWithVlc(context, client, item) }
+                        )
+                    }
+                }
             }
-            if (canResume) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { Playback.play(context, client, item, 0L) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("↺ Von vorne") }
-            }
-            if (item.played) {
-                Text("✓ Gesehen", color = SunYellow, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 6.dp))
-            }
+            if (chaptersOpen) ChaptersDialog(client, item, onPlayFrom = { ms ->
+                chaptersOpen = false
+                Playback.play(context, client, item, ms)
+            }, onDismiss = { chaptersOpen = false })
+
             // Technik-Info: Format und ob direkt abgespielt werden kann
-            if ((item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder) {
+            if (isVideo) {
                 val src by rememberLoad(item.id) { client.mediaSource(item.id) }
                 src.valueOrNull?.let { s ->
                     val verdict = com.example.sunflix.data.CodecSupport.check(context, s)
@@ -162,52 +162,35 @@ private fun DetailContent(
                         s.bitrate?.let { "%.0f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) },
                     ).joinToString(" · ")
                     Text(
-                        (if (verdict.direct) "▶ Direkt" else "⚙ VLC-Engine (${verdict.reason})") + if (line.isNotBlank()) "  ·  $line" else "",
+                        (if (verdict.direct) "Direkt" else "VLC-Engine (${verdict.reason})") + if (line.isNotBlank()) "  ·  $line" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (verdict.direct) MaterialTheme.colorScheme.onSurfaceVariant else SunYellow,
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                     verdict.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
 
-            // VLC nur noch versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
-            if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) {
-                var more by remember { mutableStateOf(false) }
-                Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.CenterEnd) {
-                    androidx.compose.material3.TextButton(onClick = { more = true }) {
-                        Text("⋯ Weitere", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("▶ Mit VLC-Engine abspielen") },
-                            onClick = { more = false; Playback.playWithVlc(context, client, item) }
-                        )
-                    }
-                }
+            item.overview?.let {
+                var expanded by remember { mutableStateOf(false) }
+                Text(
+                    it,
+                    Modifier.padding(top = 10.dp).clickable { expanded = !expanded },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+        }
 
-            DownloadSection(client, item)
-
-            // KI-Kapitel
-            if ((item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder) {
-                var chaptersOpen by remember { mutableStateOf(false) }
-                OutlinedButton(onClick = { chaptersOpen = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text("📑 Kapitel")
-                }
-                if (chaptersOpen) ChaptersDialog(client, item, onPlayFrom = { ms ->
-                    chaptersOpen = false
-                    Playback.play(context, client, item, ms)
-                }, onDismiss = { chaptersOpen = false })
-            }
-
+        Column(Modifier.padding(horizontal = if (wide) 40.dp else 16.dp).widthIn(max = 720.dp)) {
             // Verwaltung (Administrator)
             var editing by remember { mutableStateOf(false) }
-            if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { editing = true }) { Text("✏️ Bearbeiten") }
+            if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { editing = true }) { Text("✏️ Bearbeiten", style = MaterialTheme.typography.labelMedium) }
                 if (onImages != null) {
-                    TextButton(onClick = { onImages(item, "Primary") }) { Text("🖼 Cover") }
-                    TextButton(onClick = { onImages(item, "Backdrop") }) { Text("🖼 Hintergrund") }
+                    TextButton(onClick = { onImages(item, "Primary") }) { Text("🖼 Cover", style = MaterialTheme.typography.labelMedium) }
+                    TextButton(onClick = { onImages(item, "Backdrop") }) { Text("🖼 Hintergrund", style = MaterialTheme.typography.labelMedium) }
                 }
             }
             if (editing) EditMetadataDialog(client, item.id) { saved ->
@@ -217,61 +200,39 @@ private fun DetailContent(
 
             if (!item.isIso && !item.isDiscFolder) SubtitleTranslateRow(client, item)
 
-            if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video")) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { onSceneSearch(item) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("🎬 Szene finden")
-                }
-            }
-            if (onQuiz != null && (item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { onQuiz(item) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (item.played) "❓ Quiz zum Film – teste dich!" else "❓ Film-Quiz")
-                }
-            }
-            if (onSimilar != null) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { onSimilar(item) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("✨ Ähnliches finden")
-                }
-            }
-
             discHint(item)?.let {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     it,
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(NightSurface)
                         .padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = SunYellow
                 )
             }
+        }
 
-            item.overview?.let {
-                Spacer(Modifier.height(16.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            // Besetzung – antippen zeigt, woher man die Person kennt
-            val cast = item.people.filter { it.type == "Actor" || it.type == "GuestStar" }
-            if (cast.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text("Besetzung", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(cast.size) { i ->
-                        val p = cast[i]
-                        PersonChip(client, p) { onPerson?.invoke(p) }
-                    }
+        // Besetzung – antippen zeigt, woher man die Person kennt
+        val cast = item.people.filter { it.type == "Actor" || it.type == "GuestStar" }
+        if (cast.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text("Besetzung", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = if (wide) 40.dp else 16.dp))
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (wide) 40.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(cast.size) { i ->
+                    val p = cast[i]
+                    PersonChip(client, p) { onPerson?.invoke(p) }
                 }
             }
-            Spacer(Modifier.height(32.dp))
         }
+        Spacer(Modifier.height(32.dp))
     }
 }
 

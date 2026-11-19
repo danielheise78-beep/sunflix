@@ -29,7 +29,7 @@ object AppLayout {
     /** 0 = automatisch, sonst Faktor (0.8 … 1.4) */
     var scale by mutableFloatStateOf(0f)
 
-    val SCALES = listOf(0f to "Automatisch", 0.8f to "Klein (80 %)", 0.9f to "Etwas kleiner (90 %)",
+    val SCALES = listOf(0f to "Automatisch", 0.7f to "Sehr klein (70 %)", 0.8f to "Klein (80 %)", 0.9f to "Etwas kleiner (90 %)",
         1f to "Normal (100 %)", 1.15f to "Größer (115 %)", 1.3f to "Groß (130 %)", 1.45f to "Sehr groß (145 %)")
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("sunflix_layout", Context.MODE_PRIVATE)
@@ -87,15 +87,16 @@ object AppLayout {
             .filter { it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null }
             .map { LATEST_PREFIX + it.id }
 
-    /** Automatische Skalierung: Tablets etwas größer, Fernseher deutlich größer. */
+    /** Automatische Skalierung: kompakt wie Emby – Fernseher am kleinsten (man sitzt nah genug für 80 %). */
     fun effectiveScale(context: Context): Float {
         if (scale > 0f) return scale
         val cfg = context.resources.configuration
         val tv = (cfg.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
         return when {
-            tv -> 1.2f
-            cfg.smallestScreenWidthDp >= 600 -> 1.1f
-            else -> 1f
+            tv -> 0.8f
+            com.example.sunflix.data.Platform.isDesktop -> 0.9f
+            cfg.smallestScreenWidthDp >= 600 -> 0.95f
+            else -> 0.92f
         }
     }
 }
