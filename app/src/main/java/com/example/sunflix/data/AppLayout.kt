@@ -22,6 +22,7 @@ object AppLayout {
     const val BIRTH_YEAR = "birthyear"
     const val FAVORITES = "favorites"
     const val LIBRARIES = "libraries"
+    const val CHRISTMAS = "christmas"
     const val LATEST_PREFIX = "latest:"
 
     var home by mutableStateOf<List<LayoutEntry>>(emptyList())
@@ -83,7 +84,7 @@ object AppLayout {
 
     /** Standard-Reihen der Startseite für die vorhandenen Bibliotheken. */
     fun homeIds(libraries: List<EmbyItem>): List<String> =
-        listOf(HERO, RESUME, FAVORITES, ANNIVERSARY, BIRTH_YEAR, LIBRARIES) + libraries
+        listOf(HERO, RESUME, CHRISTMAS, FAVORITES, ANNIVERSARY, BIRTH_YEAR, LIBRARIES) + libraries
             .filter { it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null }
             .map { LATEST_PREFIX + it.id }
 

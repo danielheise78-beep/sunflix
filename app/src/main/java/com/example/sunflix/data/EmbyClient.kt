@@ -355,6 +355,46 @@ class EmbyClient(
         return intent.maxMinutes?.let { max -> list.filter { (it.runtimeMinutes ?: 0) in 1..max } } ?: list
     }
 
+    // ---- Sammlungen (z. B. „🎄 Weihnachtsfilme“) ----
+
+    /** Alle Filme der Bibliothek als TMDB-ID → Server-ID. */
+    suspend fun moviesByTmdb(): Map<Int, String> {
+        val arr = JSONObject(call("GET", "/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie&Fields=ProviderIds&EnableImages=false"))
+            .optJSONArray("Items") ?: JSONArray()
+        val out = HashMap<Int, String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val ids = o.optJSONObject("ProviderIds") ?: continue
+            val tmdb = (ids.optString("Tmdb").ifBlank { ids.optString("tmdb") }).toIntOrNull() ?: continue
+            out[tmdb] = o.optString("Id")
+        }
+        return out
+    }
+
+    /** Filme, deren Titel nach Weihnachten klingt (falls Seerr fehlt oder etwas nicht erkennt). */
+    suspend fun searchMovies(term: String): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie&SearchTerm=${java.net.URLEncoder.encode(term, "UTF-8")}&Fields=$FIELDS"))
+
+    /** Sammlung mit genau diesem Namen suchen. */
+    suspend fun findCollection(name: String): EmbyItem? =
+        parseItems(call("GET", "/Users/$userId/Items?Recursive=true&IncludeItemTypes=BoxSet&SearchTerm=${java.net.URLEncoder.encode(name, "UTF-8")}&Fields=$FIELDS"))
+            .firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    /** Neue Sammlung anlegen (Administrator). Liefert die ID. */
+    suspend fun createCollection(name: String, ids: List<String>): String {
+        val json = call("POST", "/Collections?Name=${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}&IsLocked=false&Ids=${ids.joinToString(",")}", JSONObject())
+        return JSONObject(json).optString("Id")
+    }
+
+    /** Filme zu einer Sammlung hinzufügen (in Paketen, damit die Adresse nicht zu lang wird). */
+    suspend fun addToCollection(collectionId: String, ids: List<String>) {
+        ids.chunked(40).forEach { call("POST", "/Collections/$collectionId/Items?Ids=${it.joinToString(",")}", JSONObject()) }
+    }
+
+    /** Inhalt einer Sammlung. */
+    suspend fun collectionItems(collectionId: String): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items?ParentId=$collectionId&SortBy=SortName&Fields=$FIELDS"))
+
     /** Alle Favoriten des Benutzers, frisch vom Server. */
     suspend fun favoritesAll(sortBy: String = "SortName", descending: Boolean = false): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?Recursive=true&Filters=IsFavorite&IncludeItemTypes=Movie,Series,Season,Episode,BoxSet,Video" +

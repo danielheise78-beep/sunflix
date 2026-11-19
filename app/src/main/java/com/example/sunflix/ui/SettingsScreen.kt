@@ -353,6 +353,45 @@ fun SettingsScreen(
 
             }
             if (section == "services") {
+                if (isAdmin) Card("🎄 Weihnachtsfilme") {
+                    val xmas = com.example.sunflix.data.Christmas
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    var auto by remember { mutableStateOf(xmas.enabled(context)) }
+                    var target by remember { mutableStateOf(xmas.target(context)) }
+                    var rating by remember { mutableStateOf(xmas.minRating(context)) }
+                    Text(
+                        "Holt die beliebtesten Weihnachtsfilme über Seerr auf den Server und sortiert alle in die Sammlung " +
+                            "„Weihnachtsfilme“. Vom 1. November bis 6. Januar erscheint sie als eigene Reihe auf der Startseite.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Choice("Automatisch (täglich 1. Nov. – 24. Dez.)", auto) { auto = !auto; xmas.setEnabled(context, auto) }
+                    Text("Top-Filme, die immer da sein sollen", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        xmas.TARGETS.forEach { n ->
+                            androidx.compose.material3.FilterChip(selected = target == n, onClick = { target = n; xmas.setTarget(context, n) },
+                                label = { Text("$n") })
+                        }
+                    }
+                    Text("Mindestbewertung (TMDB)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        xmas.RATINGS.forEach { r ->
+                            androidx.compose.material3.FilterChip(selected = rating == r, onClick = { rating = r; xmas.setMinRating(context, r) },
+                                label = { Text("★ " + "%.1f".format(java.util.Locale.GERMANY, r)) })
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { scope.launch { xmas.run(context, client) } },
+                        enabled = !xmas.running
+                    ) { Text(if (xmas.running) "Läuft …" else "🎄 Jetzt ausführen") }
+                    val st = xmas.status.ifBlank { xmas.lastStatus(context) }
+                    if (st.isNotBlank()) Text(st, style = MaterialTheme.typography.bodySmall, color = SunYellow)
+                }
+
+            }
+            if (section == "services") {
                 if (isAdmin) Card("Sonarr · Radarr · SABnzbd") {
                     Text(
                         "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +

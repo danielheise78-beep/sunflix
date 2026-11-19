@@ -25,6 +25,8 @@ data class SeerrMedia(
     val backdropPath: String?,
     val status: Int?,              // 1 unbekannt, 2 angefragt, 3 in Arbeit, 4 teilweise, 5 verfügbar
     val serverItemId: String?,     // ID auf dem Emby-/Jellyfin-Server, wenn vorhanden
+    val rating: Double? = null,    // TMDB-Bewertung
+    val votes: Int = 0,
 ) {
     val available get() = status == 5
     val partially get() = status == 4
@@ -54,6 +56,8 @@ data class SeerrMedia(
                 backdropPath = o.str("backdropPath"),
                 status = info?.optInt("status"),
                 serverItemId = info?.str("jellyfinMediaId") ?: info?.str("embyMediaId") ?: info?.str("mediaId"),
+                rating = o.optDouble("voteAverage").takeIf { !it.isNaN() },
+                votes = o.optInt("voteCount"),
             )
         }
     }
@@ -136,7 +140,7 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
     /**
      * Viele Treffer zu einem Thema über TMDB-Stichwörter (z. B. „christmas“ → hunderte Weihnachtsfilme).
      */
-    suspend fun byKeyword(keyword: String, pages: Int = 3, includeTv: Boolean = true): List<SeerrMedia> {
+    suspend fun byKeyword(keyword: String, pages: Int = 3, includeTv: Boolean = true, sortBy: String = "popularity.desc"): List<SeerrMedia> {
         val ids = runCatching {
             val arr = JSONObject(call("GET", "/search/keyword?query=${enc(keyword)}&page=1")).optJSONArray("results") ?: JSONArray()
             (0 until arr.length()).map { arr.getJSONObject(it) }
@@ -147,7 +151,7 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
         val kw = ids.joinToString(",")
         val out = mutableListOf<SeerrMedia>()
         for (page in 1..pages) {
-            runCatching { out += mediaList(call("GET", "/discover/movies?keywords=$kw&page=$page&sortBy=popularity.desc&language=de"), "movie") }
+            runCatching { out += mediaList(call("GET", "/discover/movies?keywords=$kw&page=$page&sortBy=$sortBy&language=de"), "movie") }
             if (includeTv) runCatching { out += mediaList(call("GET", "/discover/tv?keywords=$kw&page=$page&sortBy=popularity.desc&language=de"), "tv") }
         }
         return out.distinctBy { it.type + it.tmdbId }
