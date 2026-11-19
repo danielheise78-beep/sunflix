@@ -313,11 +313,23 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         }
     }
     // Android-TV: Seitenleiste eingeklappt, öffnet sich erst mit „ganz nach links“ auf der Fernbedienung
+    // Bibliotheken (Filme, Serien, Dokus …) direkt in der Seitenleiste
+    val libraries by com.example.sunflix.ui.rememberCachedLoad(client, cached = { client.offline().libraries() }) { client.libraries() }
+    val libs = libraries.valueOrNull.orEmpty()
+    val openLibrary: (EmbyItem) -> Unit = { lib ->
+        stacks.getValue(Tab.Home).let { s ->
+            while (s.size > 1) s.removeAt(s.lastIndex)
+            s.add(Screen.Folder(lib.id, lib.name, lib.type, lib.collectionType))
+        }
+        tab = Tab.Home
+    }
+    val currentLibrary = (stacks.getValue(Tab.Home).lastOrNull() as? Screen.Folder)?.id?.takeIf { tab == Tab.Home }
+
     if (sideRail && isTv) Box(Modifier.fillMaxSize().then(dpad)) {
         screens(Modifier.fillMaxSize().padding(start = 14.dp))
-        TvRail(visibleTabs, tab, tabClick, Modifier.align(Alignment.CenterStart))
+        TvRail(visibleTabs, tab, tabClick, libs, currentLibrary, openLibrary, Modifier.align(Alignment.CenterStart))
     } else if (sideRail) Row(Modifier.fillMaxSize().then(dpad)) {
-        SideRail(visibleTabs, tab, tabClick)
+        SideRail(visibleTabs, tab, tabClick, libs, currentLibrary, openLibrary)
         screens(Modifier.weight(1f).fillMaxHeight())
     } else Column(Modifier.fillMaxSize().then(dpad)) {
         screens(Modifier.weight(1f).fillMaxWidth())
@@ -368,42 +380,68 @@ private fun screenTransition(sameTab: Boolean, forward: Boolean): androidx.compo
     }
 }
 
-/** Schmale Seitenleiste für Tablet und Fernseher. */
+private fun libraryIcon(lib: EmbyItem) = when (lib.collectionType) {
+    "movies" -> "🎬"; "tvshows" -> "📺"; "music" -> "🎵"; "boxsets" -> "📚"; "homevideos" -> "📹"; "livetv" -> "📡"; else -> "📁"
+}
+
+/** Ein Eintrag der Seitenleiste (Symbol + Name) */
 @Composable
-private fun SideRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit) {
-    Column(
-        // Scrollbar, damit auf dem Fernseher alle Reiter erreichbar sind
-        Modifier.fillMaxHeight().width(84.dp).background(NightSurface)
-            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+private fun RailEntry(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .background(
+                if (selected) SunYellow.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
+                androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("☀", fontSize = 26.sp, color = SunYellow)
-        Spacer(Modifier.height(10.dp))
-        tabs.forEach { t ->
-            val selected = t == current
-            Column(
-                Modifier
-                    .width(72.dp)
-                    .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .clickable { onClick(t) }
-                    .background(if (selected) SunYellow.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent,
-                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(t.icon, fontSize = if (selected) 22.sp else 20.sp)
-                Text(t.label, fontSize = 10.sp, maxLines = 1,
-                    color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            }
-        }
+        Text(icon, fontSize = 18.sp)
+        Spacer(Modifier.width(12.dp))
+        Text(label, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
+}
+
+/** Reiter und Bibliotheken – gemeinsamer Inhalt beider Seitenleisten */
+@Composable
+private fun RailContent(
+    tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
+    libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
+    afterClick: () -> Unit = {},
+) {
+    Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+    tabs.forEach { t -> RailEntry(t.icon, t.label, t == current && currentLibrary == null) { onClick(t); afterClick() } }
+    if (libraries.isNotEmpty()) {
+        Text("MEDIATHEK", fontSize = 11.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 4.dp))
+        libraries.forEach { lib -> RailEntry(libraryIcon(lib), lib.name, lib.id == currentLibrary) { onLibrary(lib); afterClick() } }
+    }
+}
+
+/** Seitenleiste für Tablet und PC: Reiter plus Bibliotheken (Filme, Serien …). */
+@Composable
+private fun SideRail(
+    tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
+    libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxHeight().width(200.dp).background(NightSurface)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 14.dp, horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) { RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary) }
 }
 
 /** Einklappbare Seitenleiste für den Fernseher: schmaler Streifen, klappt bei Fokus auf. */
 @Composable
-private fun TvRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun TvRail(
+    tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
+    libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var open by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val width by androidx.compose.animation.core.animateDpAsState(if (open) 210.dp else 14.dp, label = "rail")
@@ -420,31 +458,9 @@ private fun TvRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit, modifi
             Modifier.fillMaxHeight().width(210.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 16.dp, horizontal = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
-            tabs.forEach { t ->
-                val selected = t == current
-                Row(
-                    Modifier.fillMaxWidth()
-                        .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .clickable {
-                            onClick(t)
-                            // Nach der Auswahl zurück zum Inhalt – die Leiste klappt wieder ein
-                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
-                        }
-                        .background(
-                            if (selected) SunYellow.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
-                            androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(t.icon, fontSize = 20.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(t.label, fontSize = 15.sp, maxLines = 1,
-                        color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
+            // Nach der Auswahl zurück zum Inhalt – die Leiste klappt wieder ein
+            RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary,
+                afterClick = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) })
         }
     }
 }
