@@ -315,7 +315,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     // Android-TV: Seitenleiste eingeklappt, öffnet sich erst mit „ganz nach links“ auf der Fernbedienung
     // Bibliotheken (Filme, Serien, Dokus …) direkt in der Seitenleiste
     val libraries by com.example.sunflix.ui.rememberCachedLoad(client, cached = { client.offline().libraries() }) { client.libraries() }
-    val libs = libraries.valueOrNull.orEmpty()
+    val libs: List<EmbyItem> = when (val l = libraries) { is com.example.sunflix.ui.Load.Ok -> l.value; else -> emptyList() }
     val openLibrary: (EmbyItem) -> Unit = { lib ->
         stacks.getValue(Tab.Home).let { s ->
             while (s.size > 1) s.removeAt(s.lastIndex)
