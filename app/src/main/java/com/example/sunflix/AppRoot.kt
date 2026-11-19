@@ -382,7 +382,7 @@ private fun screenTransition(sameTab: Boolean, forward: Boolean): androidx.compo
     }
 }
 
-private fun libraryIcon(lib: EmbyItem) = when (lib.collectionType) {
+private fun libraryIcon(lib: EmbyItem) = if (lib.type == "BoxSet" && lib.name == com.example.sunflix.data.Christmas.COLLECTION) "🎄" else when (lib.collectionType) {
     "movies" -> "🎬"; "tvshows" -> "📺"; "music" -> "🎵"; "boxsets" -> "📚"; "homevideos" -> "📹"; "livetv" -> "📡"; else -> "📁"
 }
 

@@ -192,7 +192,14 @@ class EmbyClient(
             )
         ).filter { it.backdropTag != null }
 
-    suspend fun libraries(): List<EmbyItem> = parseItems(call("GET", "/Users/$userId/Views"))
+    /** Bibliotheken – plus die Sammlung „Weihnachtsfilme“ als eigene Kategorie gleich hinter Filme/Serien. */
+    suspend fun libraries(): List<EmbyItem> {
+        val views = parseItems(call("GET", "/Users/$userId/Views"))
+        val xmas = runCatching { findCollection(Christmas.COLLECTION) }.getOrNull() ?: return views
+        if (views.any { it.id == xmas.id }) return views
+        val after = views.indexOfLast { it.collectionType == "tvshows" || it.collectionType == "movies" }
+        return views.toMutableList().apply { add(if (after < 0) size else after + 1, xmas) }
+    }
 
     suspend fun latest(): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items/Latest?Limit=30&Fields=$FIELDS"))

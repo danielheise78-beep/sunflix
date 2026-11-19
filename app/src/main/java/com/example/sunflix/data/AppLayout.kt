@@ -85,7 +85,7 @@ object AppLayout {
     /** Standard-Reihen der Startseite für die vorhandenen Bibliotheken. */
     fun homeIds(libraries: List<EmbyItem>): List<String> =
         listOf(HERO, RESUME, CHRISTMAS, FAVORITES, ANNIVERSARY, BIRTH_YEAR, LIBRARIES) + libraries
-            .filter { it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null }
+            .filter { it.type != "BoxSet" && (it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null) }
             .map { LATEST_PREFIX + it.id }
 
     /** Automatische Skalierung: kompakt wie Emby – Fernseher am kleinsten (man sitzt nah genug für 80 %). */
