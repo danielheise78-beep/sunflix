@@ -115,7 +115,7 @@ object Christmas {
                 append("✓ ${ids.size} Weihnachtsfilme in der Sammlung")
                 if (added > 0) append(" (+$added neu)")
                 if (seerr == null) append(" · Seerr nicht eingerichtet – es wird nichts nachgeladen")
-                else append(" · $requested neu angefragt")
+                else append(" · TMDB kennt ${christmas.size} · $requested neu angefragt")
                 if (failed > 0) append(" · $failed Anfragen fehlgeschlagen")
             }
             prefs(context).edit { putLong("last", System.currentTimeMillis()); putString("status", result) }

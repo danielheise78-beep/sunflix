@@ -144,11 +144,13 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
         val ids = runCatching {
             val arr = JSONObject(call("GET", "/search/keyword?query=${enc(keyword)}&page=1")).optJSONArray("results") ?: JSONArray()
             (0 until arr.length()).map { arr.getJSONObject(it) }
-                .filter { it.optString("name").equals(keyword, true) || it.optString("name").contains(keyword, true) }
+                .filter { it.optString("name").contains(keyword, true) }
+                // genauer Treffer zuerst
+                .sortedBy { if (it.optString("name").equals(keyword, true)) 0 else 1 }
                 .take(3).map { it.optInt("id") }
         }.getOrDefault(emptyList())
         if (ids.isEmpty()) return emptyList()
-        val kw = ids.joinToString(",")
+        val kw = ids.joinToString("%7C")   // „|“ = ODER (Komma wäre UND → fast keine Treffer)
         val out = mutableListOf<SeerrMedia>()
         for (page in 1..pages) {
             runCatching { out += mediaList(call("GET", "/discover/movies?keywords=$kw&page=$page&sortBy=$sortBy&language=de"), "movie") }
