@@ -2,6 +2,8 @@ package com.example.sunflix
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -310,7 +312,11 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
             else -> false
         }
     }
-    if (sideRail) Row(Modifier.fillMaxSize().then(dpad)) {
+    // Android-TV: Seitenleiste eingeklappt, öffnet sich erst mit „ganz nach links“ auf der Fernbedienung
+    if (sideRail && isTv) Box(Modifier.fillMaxSize().then(dpad)) {
+        screens(Modifier.fillMaxSize().padding(start = 14.dp))
+        TvRail(visibleTabs, tab, tabClick, Modifier.align(Alignment.CenterStart))
+    } else if (sideRail) Row(Modifier.fillMaxSize().then(dpad)) {
         SideRail(visibleTabs, tab, tabClick)
         screens(Modifier.weight(1f).fillMaxHeight())
     } else Column(Modifier.fillMaxSize().then(dpad)) {
@@ -390,6 +396,54 @@ private fun SideRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit) {
                 Text(t.label, fontSize = 10.sp, maxLines = 1,
                     color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+/** Einklappbare Seitenleiste für den Fernseher: schmaler Streifen, klappt bei Fokus auf. */
+@Composable
+private fun TvRail(tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val width by androidx.compose.animation.core.animateDpAsState(if (open) 210.dp else 14.dp, label = "rail")
+    Box(
+        modifier.fillMaxHeight().width(width)
+            .background(
+                if (open) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(NightSurface, NightSurface.copy(alpha = 0.92f)))
+                else androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(SunYellow.copy(alpha = 0.35f), androidx.compose.ui.graphics.Color.Transparent))
+            )
+            .clipToBounds()
+            .onFocusChanged { open = it.hasFocus }
+    ) {
+        Column(
+            Modifier.fillMaxHeight().width(210.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 16.dp, horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+            tabs.forEach { t ->
+                val selected = t == current
+                Row(
+                    Modifier.fillMaxWidth()
+                        .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .clickable {
+                            onClick(t)
+                            // Nach der Auswahl zurück zum Inhalt – die Leiste klappt wieder ein
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                        }
+                        .background(
+                            if (selected) SunYellow.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
+                            androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(t.icon, fontSize = 20.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(t.label, fontSize = 15.sp, maxLines = 1,
+                        color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                }
             }
         }
     }

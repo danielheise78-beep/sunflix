@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,15 +77,33 @@ fun SettingsScreen(
     }
     var aiModel by remember { mutableStateOf(settings.aiModel) }
 
+    // Übersicht mit Untermenüs – kompakter als eine lange Liste
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = section != null) { section = null }
+    val sections = listOf(
+        Triple("account", "👤 Konto & Profil", "Server, Profil wechseln, Abmelden"),
+        Triple("look", "🎨 Darstellung", "Layout, Skalierung, Skins, Optik"),
+        Triple("play", "▶ Wiedergabe", "Player, Sprache, Qualität, Ton & Bild"),
+        Triple("connection", "🌐 Verbindung", "Adresse unterwegs, Wake-on-LAN, Messen"),
+        Triple("notify", "🔔 Benachrichtigungen", "Neue Titel, Widget"),
+        Triple("services", if (isAdmin) "🔑 Dienste & API-Schlüssel" else "🙋 Wünsche & Jahrgang",
+            if (isAdmin) "Seerr, Sonarr, Radarr, SABnzbd, KI, AudD" else "Seerr-Anmeldung, Geburtsjahr"),
+        Triple("kids", "🧒 Kinder-Modus", "Altersgrenze und PIN"),
+        Triple("tools", "🧰 Werkzeuge", "Erfolge, Rückblick" + if (isAdmin) ", Server-Verwaltung" else ""),
+        Triple("about", "🩺 Diagnose & Info", "Fehlersuche, Absturzberichte, Version"),
+    )
     Column(Modifier.fillMaxSize()) {
-        TopBar(title = "Einstellungen", onBack = null)
+        TopBar(
+            title = sections.firstOrNull { it.first == section }?.second ?: "Einstellungen",
+            onBack = if (section != null) ({ section = null }) else null
+        )
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).widthIn(max = 700.dp)
         ) {
-            KidsCard(settings)
-            if (com.example.sunflix.data.KidsMode.active) return@Column
+            if (com.example.sunflix.data.KidsMode.active) { KidsCard(settings); return@Column }
+            if (section == "kids") KidsCard(settings)
 
-            Card("🔄 Updates") {
+            if (section == null) Card("🔄 Updates") {
                 Text("Installiert: Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
                 if (!com.example.sunflix.data.Updater.available) {
                     Text("Selbst-Update ist in diesem Build nicht eingerichtet.", style = MaterialTheme.typography.bodySmall,
@@ -114,327 +133,383 @@ fun SettingsScreen(
                 }
             }
 
-            Card("🧰 Werkzeuge") {
-                OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
-                OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
-                if (isAdmin) {
-                OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
-                OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
-                OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
-                OutlinedButton(onClick = { onAdminTool("collections") }, modifier = Modifier.fillMaxWidth()) { Text("🗂 KI-Sammlungen") }
-                OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
-                OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
-                OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
-                }
-            }
-
-            Card("Konto") {
-                Text("Server: ${client.baseUrl}")
-                Text(
-                    "Aktiv: ${com.example.sunflix.data.ServerAddress.map(client.baseUrl)} · Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
-                        (com.example.sunflix.ui.ImageDiag.lastError?.let { "\n⚠ Letzter Bildfehler: $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text("Benutzer: ${store.userName}")
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSwitchProfile) { Text("👥 Profil wechseln") }
-                    OutlinedButton(onClick = onLogout) { Text("Abmelden") }
-                }
-                var picker by remember { mutableStateOf(store.pickerOnStart) }
-                Choice("„Wer schaut?“ beim Start zeigen", picker) { picker = !picker; store.pickerOnStart = picker }
-            }
-
-            Card("🧩 Layout & Skalierung") {
-                Text("Reihen der Startseite und Reiter unten anordnen oder ausblenden, Größe der Oberfläche anpassen.")
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onLayout) { Text("Layout anpassen") }
-            }
-
-            Card("✨ Optik") {
-                var trailer by remember { mutableStateOf(settings.autoTrailer) }
-                Choice("Trailer stumm im Hintergrund der Detailseite", trailer) { trailer = !trailer; settings.autoTrailer = trailer }
-                var anim by remember { mutableStateOf(settings.startAnimation) }
-                Choice("Start-Animation", anim) { anim = !anim; settings.startAnimation = anim }
-                var sound by remember { mutableStateOf(settings.startSound) }
-                Choice("Klang beim Start", sound) { sound = !sound; settings.startSound = sound }
-                Text(
-                    "Tipp: Lange auf ein Cover drücken öffnet das Schnellmenü. Langes Drücken auf das App-Symbol zeigt Kurzbefehle.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Card("🔔 Benachrichtigungen & Widget") {
-                var notify by remember { mutableStateOf(settings.notifyNew) }
-                Choice("Bei neuen Filmen und Folgen benachrichtigen", notify) {
-                    notify = !notify
-                    settings.notifyNew = notify
-                }
-                Text(
-                    if (com.example.sunflix.data.Platform.isDesktop) "Sunflix schaut alle 3 Stunden nach Neuem und meldet sich unten rechts in Windows."
-                    else "Sunflix schaut alle 3 Stunden nach Neuem. Das Widget „Sunflix – Weiterschauen“ findest du " +
-                        "über langes Drücken auf den Startbildschirm → Widgets.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = { com.example.sunflix.data.BackgroundSync.runOnce(context) }) {
-                    Text("Jetzt prüfen & Widget aktualisieren")
-                }
-            }
-
-            Card("Design") {
-                var skin by remember { mutableStateOf(settings.skin) }
-                fun choose(v: String) {
-                    skin = v
-                    settings.skin = v
-                    com.example.sunflix.ui.theme.SkinState.setting = v
-                    if (v == "party") com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.SKIN_PARTY)
-                }
-                Choice("Automatisch (Weihnachten im Dezember)", skin == "auto") { choose("auto") }
-                com.example.sunflix.ui.theme.Skins.all.forEach { s ->
-                    Choice(s.label, skin == s.id) { choose(s.id) }
-                }
-            }
-
-            if (com.example.sunflix.data.Platform.isDesktop) Card("📂 Direkt von der Freigabe abspielen") {
-                Text(
-                    "Liegen deine Filme auf einer Netzwerkfreigabe, spielt Sunflix die Dateien direkt ab – ohne Umweg " +
-                        "über den Server und mit echten DVD-/Blu-ray-Menüs (auch VIDEO_TS/BDMV-Ordner).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                var from by remember { mutableStateOf(settings.pathFrom) }
-                var to by remember { mutableStateOf(settings.pathTo) }
-                SunflixTextField(from, { from = it; settings.pathFrom = it },
-                    label = { Text("Pfad auf dem Server, z. B. /mnt/media") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                SunflixTextField(to, { to = it; settings.pathTo = it },
-                    label = { Text("Pfad unter Windows, z. B. \\\\NAS\\media oder Z:\\") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-
-            if (!com.example.sunflix.data.Platform.isDesktop) Card("Player") {
-                Choice("Automatisch (ExoPlayer, VLC für Discs)", player == "auto") {
-                    player = "auto"; settings.player = "auto"
-                }
-                Choice("Immer VLC-Engine", player == "vlc") {
-                    player = "vlc"; settings.player = "vlc"
-                }
-            }
-
-            Card("Sprache") {
-                var audio by remember { mutableStateOf(settings.audioLanguage) }
-                var subs by remember { mutableStateOf(settings.subtitleMode) }
-                Text("Tonspur", fontWeight = FontWeight.SemiBold)
-                listOf("de" to "Deutsch", "en" to "Englisch", "orig" to "Original / Standard der Datei").forEach { (v, l) ->
-                    Choice(l, audio == v) { audio = v; settings.audioLanguage = v }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("Untertitel", fontWeight = FontWeight.SemiBold)
-                listOf(
-                    "forced" to "Nur erzwungene (z. B. fremdsprachige Stellen)",
-                    "de" to "Deutsch",
-                    "en" to "Englisch",
-                    "off" to "Aus",
-                ).forEach { (v, l) ->
-                    Choice(l, subs == v) { subs = v; settings.subtitleMode = v }
-                }
-                Text(
-                    "Im Player lässt sich beides jederzeit umschalten: CC-Knopf bzw. Zahnrad (normaler Player) " +
-                        "oder 🔊 / 💬 (VLC-Engine).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Card("Streaming-Qualität") {
-                Settings.QUALITIES.forEach { (value, label) ->
-                    Choice(label, bitrate == value) {
-                        bitrate = value; settings.maxBitrate = value
-                    }
-                }
-                Text(
-                    "„Original“ spielt die Datei ohne Umwandlung ab. Geringere Qualität lässt den Server umwandeln – gut unterwegs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (!isAdmin) SeerrUserCard(settings, store)
-
-            if (isAdmin) AdminSyncCard(client)
-
-            if (isAdmin) Card("Seerr (Anfragen)") {
-                var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
-                var seerrKey by remember { mutableStateOf(settings.seerrKey) }
-                SunflixTextField(
-                    value = seerrUrl,
-                    onValueChange = { seerrUrl = it; settings.seerrUrl = it },
-                    label = { Text("Seerr-Adresse") },
-                    placeholder = { Text("http://192.168.1.10:5055") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                SunflixTextField(
-                    value = seerrKey,
-                    onValueChange = { seerrKey = it; settings.seerrKey = it },
-                    label = { Text("API-Schlüssel") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Zu finden in Seerr unter Einstellungen → Allgemein. Wird vom Lückenfinder zum Anfragen genutzt.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (isAdmin) Card("Sonarr · Radarr · SABnzbd") {
-                Text(
-                    "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +
-                        "Settings → General, bei SABnzbd unter Config → General.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                ServiceFields("Sonarr", "http://192.168.1.10:8989", settings.sonarrUrl, settings.sonarrKey,
-                    { settings.sonarrUrl = it }, { settings.sonarrKey = it })
-                ServiceFields("Radarr", "http://192.168.1.10:7878", settings.radarrUrl, settings.radarrKey,
-                    { settings.radarrUrl = it }, { settings.radarrKey = it })
-                ServiceFields("SABnzbd", "http://192.168.1.10:8080", settings.sabUrl, settings.sabKey,
-                    { settings.sabUrl = it }, { settings.sabKey = it })
-            }
-
-            Card(if (isAdmin) "🎵 Song-Erkennung · 🍼 Jahrgang" else "🍼 Jahrgang") {
-                var audd by remember { mutableStateOf(settings.auddKey) }
-                var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
-                if (isAdmin) {
-                SunflixTextField(
-                    value = audd, onValueChange = { audd = it; settings.auddKey = it },
-                    label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
-                )
-                Text("Für „🎵 Welcher Song läuft?“ im Pause-Panel des Players.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                }
-                SunflixTextField(
-                    value = birth,
-                    onValueChange = { v -> birth = v.filter { it.isDigit() }.take(4); settings.birthYear = birth.toIntOrNull() ?: 0 },
-                    label = { Text("Dein Geburtsjahr") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
-                )
-                Text("Zeigt auf der Startseite „Dein Jahrgang im Kino“.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            if (isAdmin) Card("🤖 KI") {
-                var provider by remember { mutableStateOf(settings.aiProvider) }
-                Choice("Claude (Anthropic) – direkt", provider == "anthropic") { provider = "anthropic"; settings.aiProvider = "anthropic" }
-                Choice("OpenRouter – viele Modelle (Gemini, Claude, GPT …)", provider == "openrouter") { provider = "openrouter"; settings.aiProvider = "openrouter" }
-                Spacer(Modifier.height(8.dp))
-                if (provider == "anthropic") {
-                    var key by remember { mutableStateOf(settings.anthropicKey) }
-                    var model by remember { mutableStateOf(settings.anthropicModel) }
-                    SunflixTextField(
-                        value = key, onValueChange = { key = it; settings.anthropicKey = it },
-                        label = { Text("Claude-API-Schlüssel (sk-ant-…)") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SunflixTextField(
-                        value = model, onValueChange = { model = it; settings.anthropicModel = it },
-                        label = { Text("Modell") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("claude-haiku-5-5" to "Haiku (günstig)", "claude-sonnet-5-5" to "Sonnet (klüger)").forEach { (id, label) ->
-                            androidx.compose.material3.FilterChip(
-                                selected = model == id,
-                                onClick = { model = id; settings.anthropicModel = id },
-                                label = { Text(label) }
-                            )
+            if (section == null) {
+                sections.forEach { (key, title, sub) ->
+                    Row(
+                        Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .tvFocus(RoundedCornerShape(12.dp)).clickable { section = key }.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, fontWeight = FontWeight.SemiBold)
+                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+            if (section == "tools") {
+                Card("🧰 Werkzeuge") {
+                    OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
+                    OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
+                    if (isAdmin) {
+                    OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
+                    OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
+                    OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
+                    OutlinedButton(onClick = { onAdminTool("collections") }, modifier = Modifier.fillMaxWidth()) { Text("🗂 KI-Sammlungen") }
+                    OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
+                    OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
+                    OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
+                    }
+                }
+
+            }
+            if (section == "account") {
+                Card("Konto") {
+                    Text("Server: ${client.baseUrl}")
                     Text(
-                        "Schlüssel bekommst du unter console.anthropic.com → API Keys (Guthaben nötig, getrennt vom Claude-Abo).",
+                        "Aktiv: ${com.example.sunflix.data.ServerAddress.map(client.baseUrl)} · Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
+                            (com.example.sunflix.ui.ImageDiag.lastError?.let { "\n⚠ Letzter Bildfehler: $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("Benutzer: ${store.userName}")
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onSwitchProfile) { Text("👥 Profil wechseln") }
+                        OutlinedButton(onClick = onLogout) { Text("Abmelden") }
+                    }
+                    var picker by remember { mutableStateOf(store.pickerOnStart) }
+                    Choice("„Wer schaut?“ beim Start zeigen", picker) { picker = !picker; store.pickerOnStart = picker }
+                }
+
+            }
+            if (section == "look") {
+                Card("🧩 Layout & Skalierung") {
+                    Text("Reihen der Startseite und Reiter unten anordnen oder ausblenden, Größe der Oberfläche anpassen.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onLayout) { Text("Layout anpassen") }
+                }
+
+            }
+            if (section == "look") {
+                Card("✨ Optik") {
+                    var trailer by remember { mutableStateOf(settings.autoTrailer) }
+                    Choice("Trailer stumm im Hintergrund der Detailseite", trailer) { trailer = !trailer; settings.autoTrailer = trailer }
+                    var anim by remember { mutableStateOf(settings.startAnimation) }
+                    Choice("Start-Animation", anim) { anim = !anim; settings.startAnimation = anim }
+                    var sound by remember { mutableStateOf(settings.startSound) }
+                    Choice("Klang beim Start", sound) { sound = !sound; settings.startSound = sound }
+                    Text(
+                        "Tipp: Lange auf ein Cover drücken öffnet das Schnellmenü. Langes Drücken auf das App-Symbol zeigt Kurzbefehle.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
+                }
+
+            }
+            if (section == "notify") {
+                Card("🔔 Benachrichtigungen & Widget") {
+                    var notify by remember { mutableStateOf(settings.notifyNew) }
+                    Choice("Bei neuen Filmen und Folgen benachrichtigen", notify) {
+                        notify = !notify
+                        settings.notifyNew = notify
+                    }
+                    Text(
+                        if (com.example.sunflix.data.Platform.isDesktop) "Sunflix schaut alle 3 Stunden nach Neuem und meldet sich unten rechts in Windows."
+                        else "Sunflix schaut alle 3 Stunden nach Neuem. Das Widget „Sunflix – Weiterschauen“ findest du " +
+                            "über langes Drücken auf den Startbildschirm → Widgets.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { com.example.sunflix.data.BackgroundSync.runOnce(context) }) {
+                        Text("Jetzt prüfen & Widget aktualisieren")
+                    }
+                }
+
+            }
+            if (section == "look") {
+                Card("Design") {
+                    var skin by remember { mutableStateOf(settings.skin) }
+                    fun choose(v: String) {
+                        skin = v
+                        settings.skin = v
+                        com.example.sunflix.ui.theme.SkinState.setting = v
+                        if (v == "party") com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.SKIN_PARTY)
+                    }
+                    Choice("Automatisch (Weihnachten im Dezember)", skin == "auto") { choose("auto") }
+                    com.example.sunflix.ui.theme.Skins.all.forEach { s ->
+                        Choice(s.label, skin == s.id) { choose(s.id) }
+                    }
+                }
+
+            }
+            if (section == "play") {
+                if (com.example.sunflix.data.Platform.isDesktop) Card("📂 Direkt von der Freigabe abspielen") {
+                    Text(
+                        "Liegen deine Filme auf einer Netzwerkfreigabe, spielt Sunflix die Dateien direkt ab – ohne Umweg " +
+                            "über den Server und mit echten DVD-/Blu-ray-Menüs (auch VIDEO_TS/BDMV-Ordner).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    var from by remember { mutableStateOf(settings.pathFrom) }
+                    var to by remember { mutableStateOf(settings.pathTo) }
+                    SunflixTextField(from, { from = it; settings.pathFrom = it },
+                        label = { Text("Pfad auf dem Server, z. B. /mnt/media") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    SunflixTextField(to, { to = it; settings.pathTo = it },
+                        label = { Text("Pfad unter Windows, z. B. \\\\NAS\\media oder Z:\\") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+
+            }
+            if (section == "play") {
+                if (!com.example.sunflix.data.Platform.isDesktop) Card("Player") {
+                    Choice("Automatisch (ExoPlayer, VLC für Discs)", player == "auto") {
+                        player = "auto"; settings.player = "auto"
+                    }
+                    Choice("Immer VLC-Engine", player == "vlc") {
+                        player = "vlc"; settings.player = "vlc"
+                    }
+                }
+
+            }
+            if (section == "play") {
+                Card("Sprache") {
+                    var audio by remember { mutableStateOf(settings.audioLanguage) }
+                    var subs by remember { mutableStateOf(settings.subtitleMode) }
+                    Text("Tonspur", fontWeight = FontWeight.SemiBold)
+                    listOf("de" to "Deutsch", "en" to "Englisch", "orig" to "Original / Standard der Datei").forEach { (v, l) ->
+                        Choice(l, audio == v) { audio = v; settings.audioLanguage = v }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Untertitel", fontWeight = FontWeight.SemiBold)
+                    listOf(
+                        "forced" to "Nur erzwungene (z. B. fremdsprachige Stellen)",
+                        "de" to "Deutsch",
+                        "en" to "Englisch",
+                        "off" to "Aus",
+                    ).forEach { (v, l) ->
+                        Choice(l, subs == v) { subs = v; settings.subtitleMode = v }
+                    }
+                    Text(
+                        "Im Player lässt sich beides jederzeit umschalten: CC-Knopf bzw. Zahnrad (normaler Player) " +
+                            "oder 🔊 / 💬 (VLC-Engine).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+            }
+            if (section == "play") {
+                Card("Streaming-Qualität") {
+                    Settings.QUALITIES.forEach { (value, label) ->
+                        Choice(label, bitrate == value) {
+                            bitrate = value; settings.maxBitrate = value
+                        }
+                    }
+                    Text(
+                        "„Original“ spielt die Datei ohne Umwandlung ab. Geringere Qualität lässt den Server umwandeln – gut unterwegs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+            }
+            if (section == "services") {
+                if (!isAdmin) SeerrUserCard(settings, store)
+
+            }
+            if (section == "services") {
+                if (isAdmin) AdminSyncCard(client)
+
+            }
+            if (section == "services") {
+                if (isAdmin) Card("Seerr (Anfragen)") {
+                    var seerrUrl by remember { mutableStateOf(settings.seerrUrl) }
+                    var seerrKey by remember { mutableStateOf(settings.seerrKey) }
                     SunflixTextField(
-                        value = aiKey,
-                        onValueChange = { aiKey = it; settings.openRouterKey = it },
-                        label = { Text("OpenRouter-Schlüssel") },
+                        value = seerrUrl,
+                        onValueChange = { seerrUrl = it; settings.seerrUrl = it },
+                        label = { Text("Seerr-Adresse") },
+                        placeholder = { Text("http://192.168.1.10:5055") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SunflixTextField(
+                        value = seerrKey,
+                        onValueChange = { seerrKey = it; settings.seerrKey = it },
+                        label = { Text("API-Schlüssel") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Zu finden in Seerr unter Einstellungen → Allgemein. Wird vom Lückenfinder zum Anfragen genutzt.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+            }
+            if (section == "services") {
+                if (isAdmin) Card("Sonarr · Radarr · SABnzbd") {
+                    Text(
+                        "Für Kalender, Speicherplatz und Download-Monitor. Die API-Schlüssel findest du in Sonarr/Radarr unter " +
+                            "Settings → General, bei SABnzbd unter Config → General.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ServiceFields("Sonarr", "http://192.168.1.10:8989", settings.sonarrUrl, settings.sonarrKey,
+                        { settings.sonarrUrl = it }, { settings.sonarrKey = it })
+                    ServiceFields("Radarr", "http://192.168.1.10:7878", settings.radarrUrl, settings.radarrKey,
+                        { settings.radarrUrl = it }, { settings.radarrKey = it })
+                    ServiceFields("SABnzbd", "http://192.168.1.10:8080", settings.sabUrl, settings.sabKey,
+                        { settings.sabUrl = it }, { settings.sabKey = it })
+                }
+
+            }
+            if (section == "services") {
+                Card(if (isAdmin) "🎵 Song-Erkennung · 🍼 Jahrgang" else "🍼 Jahrgang") {
+                    var audd by remember { mutableStateOf(settings.auddKey) }
+                    var birth by remember { mutableStateOf(settings.birthYear.takeIf { it > 0 }?.toString() ?: "") }
+                    if (isAdmin) {
                     SunflixTextField(
-                        value = aiModel,
-                        onValueChange = { aiModel = it; settings.aiModel = it },
-                        label = { Text("Modell") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        value = audd, onValueChange = { audd = it; settings.auddKey = it },
+                        label = { Text("AudD-API-Schlüssel (audd.io)") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Für „🎵 Welcher Song läuft?“ im Pause-Panel des Players.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    }
+                    SunflixTextField(
+                        value = birth,
+                        onValueChange = { v -> birth = v.filter { it.isDigit() }.take(4); settings.birthYear = birth.toIntOrNull() ?: 0 },
+                        label = { Text("Dein Geburtsjahr") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Zeigt auf der Startseite „Dein Jahrgang im Kino“.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+            }
+            if (section == "services") {
+                if (isAdmin) Card("🤖 KI") {
+                    var provider by remember { mutableStateOf(settings.aiProvider) }
+                    Choice("Claude (Anthropic) – direkt", provider == "anthropic") { provider = "anthropic"; settings.aiProvider = "anthropic" }
+                    Choice("OpenRouter – viele Modelle (Gemini, Claude, GPT …)", provider == "openrouter") { provider = "openrouter"; settings.aiProvider = "openrouter" }
+                    Spacer(Modifier.height(8.dp))
+                    if (provider == "anthropic") {
+                        var key by remember { mutableStateOf(settings.anthropicKey) }
+                        var model by remember { mutableStateOf(settings.anthropicModel) }
+                        SunflixTextField(
+                            value = key, onValueChange = { key = it; settings.anthropicKey = it },
+                            label = { Text("Claude-API-Schlüssel (sk-ant-…)") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SunflixTextField(
+                            value = model, onValueChange = { model = it; settings.anthropicModel = it },
+                            label = { Text("Modell") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("claude-haiku-5-5" to "Haiku (günstig)", "claude-sonnet-5-5" to "Sonnet (klüger)").forEach { (id, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = model == id,
+                                    onClick = { model = id; settings.anthropicModel = id },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Text(
+                            "Schlüssel bekommst du unter console.anthropic.com → API Keys (Guthaben nötig, getrennt vom Claude-Abo).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        SunflixTextField(
+                            value = aiKey,
+                            onValueChange = { aiKey = it; settings.openRouterKey = it },
+                            label = { Text("OpenRouter-Schlüssel") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SunflixTextField(
+                            value = aiModel,
+                            onValueChange = { aiModel = it; settings.aiModel = it },
+                            label = { Text("Modell") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        "Wird mit deinem Admin-Konto auf dem Server gesichert. Andere Benutzer nutzen den in der App eingebauten Schlüssel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text(
-                    "Wird mit deinem Admin-Konto auf dem Server gesichert. Andere Benutzer nutzen den in der App eingebauten Schlüssel.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
             }
+            if (section == "connection") {
+                ConnectionCard(client)
 
-            ConnectionCard(client)
-
-            Card("🔈 Ton & Bild") {
-                var pass by remember { mutableStateOf(settings.audioPassthrough) }
-                Choice("Ton-Durchleitung an AV-Receiver (Dolby Digital, DTS, TrueHD)", pass) { pass = !pass; settings.audioPassthrough = pass }
-                if (!com.example.sunflix.data.Platform.isDesktop) {
-                    var fr by remember { mutableStateOf(settings.matchFrameRate) }
-                    Choice("Bildwiederholrate anpassen (24p/25p/50p – kein Ruckeln)", fr) { fr = !fr; settings.matchFrameRate = fr }
+            }
+            if (section == "play") {
+                Card("🔈 Ton & Bild") {
+                    var pass by remember { mutableStateOf(settings.audioPassthrough) }
+                    Choice("Ton-Durchleitung an AV-Receiver (Dolby Digital, DTS, TrueHD)", pass) { pass = !pass; settings.audioPassthrough = pass }
+                    if (!com.example.sunflix.data.Platform.isDesktop) {
+                        var fr by remember { mutableStateOf(settings.matchFrameRate) }
+                        Choice("Bildwiederholrate anpassen (24p/25p/50p – kein Ruckeln)", fr) { fr = !fr; settings.matchFrameRate = fr }
+                    }
+                    Text(
+                        "Durchleitung nur einschalten, wenn ein Receiver oder Soundbar per HDMI angeschlossen ist. " +
+                            "HDR und Dolby Vision werden automatisch genutzt, wenn Gerät und Fernseher es können.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Text(
-                    "Durchleitung nur einschalten, wenn ein Receiver oder Soundbar per HDMI angeschlossen ist. " +
-                        "HDR und Dolby Vision werden automatisch genutzt, wenn Gerät und Fernseher es können.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            Card("Diagnose") {
-                var result by remember { mutableStateOf<String?>(null) }
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
-                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                val crashes = remember { com.example.sunflix.data.CrashReporter.reports() }
-                if (crashes.isNotEmpty()) {
+            }
+            if (section == "about") {
+                Card("Diagnose") {
+                    var result by remember { mutableStateOf<String?>(null) }
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    val crashes = remember { com.example.sunflix.data.CrashReporter.reports() }
+                    if (crashes.isNotEmpty()) {
+                        OutlinedButton(onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(crashes.take(3).joinToString("\n\n-----\n\n") { it.readText() }))
+                            android.widget.Toast.makeText(context, "Absturzbericht kopiert – einfach im Chat einfügen", android.widget.Toast.LENGTH_LONG).show()
+                        }) { Text("📋 Absturzberichte kopieren (${crashes.size})") }
+                        TextButton(onClick = { com.example.sunflix.data.CrashReporter.clear() }) { Text("Berichte löschen") }
+                    }
+                    Text(
+                        "Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
+                            (com.example.sunflix.ui.ImageDiag.lastError?.let { "\nLetzter Bildfehler: $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedButton(onClick = {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(crashes.take(3).joinToString("\n\n-----\n\n") { it.readText() }))
-                        android.widget.Toast.makeText(context, "Absturzbericht kopiert – einfach im Chat einfügen", android.widget.Toast.LENGTH_LONG).show()
-                    }) { Text("📋 Absturzberichte kopieren (${crashes.size})") }
-                    TextButton(onClick = { com.example.sunflix.data.CrashReporter.clear() }) { Text("Berichte löschen") }
+                        result = "Prüfe …"
+                        scope.launch { result = runCatching { client.testImage() }.getOrElse { "Fehler: ${it.message}" } }
+                    }) { Text("Cover-Laden testen") }
+                    result?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Text(
-                    "Bilder geladen: ${com.example.sunflix.ui.ImageDiag.loaded}" +
-                        (com.example.sunflix.ui.ImageDiag.lastError?.let { "\nLetzter Bildfehler: $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(onClick = {
-                    result = "Prüfe …"
-                    scope.launch { result = runCatching { client.testImage() }.getOrElse { "Fehler: ${it.message}" } }
-                }) { Text("Cover-Laden testen") }
-                result?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall)
-                }
-            }
 
-            Card("Info") {
-                Text("Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
+            }
+            if (section == "about") {
+                Card("Info") {
+                    Text("Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
