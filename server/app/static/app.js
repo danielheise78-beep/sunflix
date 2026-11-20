@@ -27,6 +27,7 @@ const PAGES = [
   ['ai', '🤖', 'KI & Kosten'],
   ['history', '🕘', 'Verlauf'],
   ['auto', '🎄', 'Automatik'],
+  ['quality', '🩺', 'Qualität'],
   ['logs', '📜', 'Protokoll'],
 ];
 
@@ -51,7 +52,7 @@ function render() {
     </div>`;
   app.querySelectorAll('nav button').forEach(b => b.onclick = () => { state.page = b.dataset.p; render(); });
   $('#logout').onclick = async e => { e.preventDefault(); await api('api/logout', { body: {} }); state.user = null; render(); };
-  ({ overview, settings, ai: aiPage, history, auto, logs })[state.page]($('#main'));
+  ({ overview, settings, ai: aiPage, history, auto, quality: qualityPage, logs })[state.page]($('#main'));
 }
 
 // ---------- Erster Start / Anmeldung ----------
@@ -254,6 +255,46 @@ async function auto(main) {
       if (!r.running) { clearInterval(poll); $('#run').disabled = false; }
     }, 2000);
   };
+}
+
+// ---------- Qualität ----------
+
+async function qualityPage(main) {
+  const [s, q] = await Promise.all([api('api/admin/settings'), api('api/admin/quality')]);
+  main.innerHTML = `<h1>Qualität</h1><p class="sub">Findet schlechte Kopien und lässt Radarr nach besseren Versionen suchen.</p>
+    <div class="card"><h2>🩺 Regeln</h2>
+      <div class="row"><div>${field(['q_min_height', 'Mindestauflösung', 'select', [['480', '480p (SD)'], ['720', '720p (HD)'], ['1080', '1080p (Full HD)']]], s)}</div>
+        <div>${field(['q_need_german', 'Deutscher Ton muss dabei sein', 'switch'], s)}
+        ${field(['q_auto', 'Jede Woche automatisch prüfen und bessere Versionen suchen', 'switch'], s)}</div></div>
+      ${s._has.emby_api_key ? '' : '<div class="hint" style="color:var(--warn)">⚠ Braucht den Emby-API-Schlüssel (Dienste & Schlüssel).</div>'}
+      <div class="hint">Radarr ersetzt eine Datei nur, wenn sein Qualitätsprofil ein Upgrade erlaubt. Für „deutscher Ton“ in Radarr ein Custom Format „German“ anlegen und im Profil bevorzugen.</div>
+      ${saveBar(main, `<button class="btn ghost" id="scan" ${q.running ? 'disabled' : ''}>🩺 Jetzt prüfen</button>`)}
+      <pre id="qs">${esc(q.status || 'Noch nicht geprüft')}${q.last ? `\n\nZuletzt: ${when(q.last)}` : ''}</pre>
+    </div>
+    <div class="card"><h2>Gefunden: ${q.results.length}</h2>
+      ${q.results.length ? `<div class="bar" style="margin:0 0 10px"><button class="btn" id="upAll">🔎 Alle verbessern</button><button class="btn ghost" id="upSel">Ausgewählte verbessern</button><span class="saved" id="upMsg"></span></div>
+      <table><tr><th></th><th>Film</th><th>Mangel</th><th class="num">Bild</th></tr>
+      ${q.results.map(r => `<tr><td>${r.tmdb ? `<input type="checkbox" class="qsel" value="${r.tmdb}" style="width:auto">` : ''}</td><td>${esc(r.name)}${r.year ? ` <span class="pill">${r.year}</span>` : ''}</td><td>${r.issues.map(esc).join('<br>')}</td><td class="num">${r.height ? r.height + 'p' : '–'}</td></tr>`).join('')}</table>` : '<div class="hint">Keine Mängel gefunden – oder noch nicht geprüft.</div>'}
+    </div>`;
+  wireSave(main);
+  $('#scan').onclick = async () => {
+    await $('#save').onclick();
+    await api('api/admin/quality/scan', { body: {} });
+    $('#scan').disabled = true;
+    const poll = setInterval(async () => {
+      const r = await api('api/admin/quality');
+      if (!$('#qs')) return clearInterval(poll);
+      $('#qs').textContent = r.status;
+      if (!r.running) { clearInterval(poll); qualityPage(main); }
+    }, 2000);
+  };
+  const up = async ids => {
+    if (!ids.length) return;
+    const r = await api('api/admin/quality/upgrade', { body: { tmdb: ids } });
+    $('#upMsg').textContent = r.message;
+  };
+  if ($('#upAll')) $('#upAll').onclick = () => up(q.results.filter(r => r.tmdb).map(r => r.tmdb));
+  if ($('#upSel')) $('#upSel').onclick = () => up([...main.querySelectorAll('.qsel:checked')].map(c => Number(c.value)));
 }
 
 // ---------- Protokoll ----------

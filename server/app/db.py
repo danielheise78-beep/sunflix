@@ -62,6 +62,12 @@ DEFAULTS = {
     "xmas_rating": "6.0",
     "xmas_last": "0",
     "xmas_status": "",
+    "q_min_height": "720",
+    "q_need_german": "1",
+    "q_auto": "0",
+    "q_last": "0",
+    "q_status": "",
+    "q_results": "[]",
 }
 
 SECRETS = {"emby_api_key", "anthropic_key", "openrouter_key", "seerr_key", "sonarr_key",

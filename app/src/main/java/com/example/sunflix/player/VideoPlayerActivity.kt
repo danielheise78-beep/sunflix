@@ -230,6 +230,21 @@ class VideoPlayerActivity : ComponentActivity() {
                     Gravity.END
                 )
             )
+            // Pause-Bildschirm links: Titel, Restzeit, Kurzinhalt
+            root.addView(
+                ComposeView(this).apply {
+                    setContent {
+                        SunflixTheme {
+                            xrayAt?.let { pos -> com.example.sunflix.ui.PauseInfo(itemId, pos, exo.duration.coerceAtLeast(0)) }
+                        }
+                    }
+                },
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.START
+                )
+            )
         }
         if (itemId != null) {
             // „Intro überspringen“ / „Nächste Folge“ unten rechts

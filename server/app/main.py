@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, christmas, db, services
+from . import ai, christmas, db, quality, services
 
 VERSION = os.environ.get("SUNFLIX_VERSION", "dev")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -41,6 +41,7 @@ app = FastAPI(title="Sunflix-Server", docs_url=None, redoc_url=None, openapi_url
 async def _startup():
     log.info("Sunflix-Server %s gestartet", VERSION)
     asyncio.create_task(christmas.scheduler())
+    asyncio.create_task(quality.scheduler())
 
 
 # ---------- Anmeldung ----------
@@ -152,7 +153,7 @@ async def save_settings(request: Request):
     body = await request.json()
     clear = set(body.pop("_clear", []) or [])
     for k, v in body.items():
-        if k not in db.DEFAULTS or k in ("xmas_last", "xmas_status"):
+        if k not in db.DEFAULTS or k in ("xmas_last", "xmas_status", "q_last", "q_status", "q_results"):
             continue
         v = str(v).strip()
         if k in db.SECRETS and not v and k not in clear:
@@ -272,6 +273,27 @@ async def xmas_run(request: Request):
 async def xmas_state(request: Request):
     web_user(request)
     return {"running": christmas.running, "status": db.get("xmas_status"), "last": db.num("xmas_last")}
+
+
+@app.get("/api/admin/quality")
+async def quality_state(request: Request):
+    web_user(request)
+    return {"running": quality.running, "status": db.get("q_status"), "last": db.num("q_last"), "results": quality.results()}
+
+
+@app.post("/api/admin/quality/scan")
+async def quality_scan(request: Request):
+    web_user(request)
+    if not quality.running:
+        asyncio.create_task(quality.scan())
+    return {"ok": True}
+
+
+@app.post("/api/admin/quality/upgrade")
+async def quality_upgrade(request: Request):
+    web_user(request)
+    ids = [int(i) for i in (await request.json()).get("tmdb", []) if str(i).isdigit()]
+    return {"message": await quality.upgrade(ids)}
 
 
 # ---------- Schnittstelle für die Apps (gleich wie beim Emby-Plugin) ----------

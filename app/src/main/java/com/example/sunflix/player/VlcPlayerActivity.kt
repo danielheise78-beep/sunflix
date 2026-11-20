@@ -381,6 +381,11 @@ class VlcPlayerActivity : ComponentActivity() {
             var xrayClosed by remember { mutableStateOf(false) }
             val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
             if (!paused) xrayClosed = false
+            if (itemId != null && !discMode && paused) {
+                Box(Modifier.align(Alignment.CenterStart)) {
+                    com.example.sunflix.ui.PauseInfo(itemId, ui.timeMs, player.length.coerceAtLeast(0))
+                }
+            }
             if (itemId != null && !discMode && paused && !xrayClosed) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, bottom = 96.dp)) {
                     com.example.sunflix.ui.XRayPanel(itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
