@@ -325,8 +325,26 @@ class VideoPlayerActivity : ComponentActivity() {
      * Fernbedienung (Android TV): ohne sichtbare Steuerung spult ◀ 10 s zurück, ▶ 30 s vor (gedrückt halten = weiter),
      * OK pausiert/spielt. Sonst gehen die Tasten an die Player-Steuerung.
      */
+    private var backConsumed = false
+
+    /** Zurück: erst Einblendungen ausblenden – erst wenn nichts mehr zu sehen ist, den Player verlassen. */
+    @OptIn(UnstableApi::class)
+    private fun hideOverlay(): Boolean {
+        val pv = playerView
+        return when {
+            com.example.sunflix.ui.PlayerStats.visible -> { com.example.sunflix.ui.PlayerStats.visible = false; true }
+            pv != null && pv.isControllerFullyVisible -> { pv.hideController(); true }
+            xrayAt != null -> { xrayAt = null; true }
+            else -> false
+        }
+    }
+
     @OptIn(UnstableApi::class)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
+            if (backConsumed) { if (event.action == android.view.KeyEvent.ACTION_UP) backConsumed = false; return true }
+        }
         val pv = playerView
         val exo = pv?.player
         if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible) {

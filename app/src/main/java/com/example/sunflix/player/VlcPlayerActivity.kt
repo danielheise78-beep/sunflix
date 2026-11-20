@@ -285,8 +285,29 @@ class VlcPlayerActivity : ComponentActivity() {
         com.example.sunflix.data.IntroSkip.learnFromSeek(this, seriesId, from, ms)
     }
 
+    // Einblendungen (für „Zurück blendet erst alles aus“)
+    private var controlsShown by mutableStateOf(true)
+    private var xrayHidden by mutableStateOf(false)
+    private var backConsumed = false
+
+    /** Zurück: erst Einblendungen ausblenden – erst wenn nichts mehr zu sehen ist, den Player verlassen. */
+    private fun hideOverlay(): Boolean {
+        val paused = !ui.playing && !ui.buffering && ui.timeMs > 0
+        return when {
+            com.example.sunflix.ui.PlayerStats.visible -> { com.example.sunflix.ui.PlayerStats.visible = false; true }
+            ui.syncOpen -> { ui.syncOpen = false; true }
+            controlsShown -> { controlsShown = false; true }
+            paused && !xrayHidden && !discMode -> { xrayHidden = true; true }
+            else -> false
+        }
+    }
+
     /** Fernbedienung / Tastatur: Pfeiltasten steuern das Disc-Menü bzw. spulen. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
+            if (backConsumed) { if (event.action == KeyEvent.ACTION_UP) backConsumed = false; return true }
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val handled = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> if (discMode) { navigate(MediaPlayer.Navigate.Up); true } else false
@@ -318,7 +339,7 @@ class VlcPlayerActivity : ComponentActivity() {
     @Composable
     private fun PlayerScreen(title: String) {
         val itemId0 = intent.getStringExtra(EXTRA_ITEM)
-        var controlsVisible by remember { mutableStateOf(true) }
+        var controlsVisible by ::controlsShown
 
         // Ausblenden nach 5 s – aber nicht, solange ein Disc-Menü läuft (kurze Titel)
         val inMenuLikely = discMode && ui.lengthMs < 10 * 60 * 1000L
@@ -378,7 +399,7 @@ class VlcPlayerActivity : ComponentActivity() {
 
             // X-Ray beim Pausieren (nicht im Disc-Menü – dort gibt es keine Text-Untertitel)
             val itemId = intent.getStringExtra(EXTRA_ITEM)
-            var xrayClosed by remember { mutableStateOf(false) }
+            var xrayClosed by ::xrayHidden
             val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
             if (!paused) xrayClosed = false
             if (itemId != null && !discMode && paused) {

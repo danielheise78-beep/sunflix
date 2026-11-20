@@ -212,6 +212,19 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         if (stack.size > 1) pop() else tab = visibleTabs.first()
     }
 
+    // Ganz vorn: App nur beenden, wenn 5× schnell hintereinander Zurück gedrückt wird
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var backTimes by remember { mutableStateOf(listOf<Long>()) }
+    BackHandler(enabled = !(stack.size > 1 || tab != visibleTabs.first())) {
+        val now = System.currentTimeMillis()
+        backTimes = (backTimes + now).filter { now - it < 2500 }
+        val left = 5 - backTimes.size
+        if (left <= 0) {
+            backTimes = emptyList()
+            (ctx as? android.app.Activity)?.finish()
+        } else android.widget.Toast.makeText(ctx, "Noch ${left}× Zurück zum Beenden", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     // Tablet / Fernseher: Reiter als Seitenleiste links
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val isTv = (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==

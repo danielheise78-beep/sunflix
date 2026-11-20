@@ -102,7 +102,11 @@ fun HomeScreen(
                                 SectionTitle("Weiterschauen")
                                 PosterRow(it, client, onOpen)
                             }
-                            e.id == layout.HERO -> if (!tv) HeroBanner(client, onOpen)
+                            e.id == layout.HERO -> {
+                                if (!tv) HeroBanner(client, onOpen)
+                                // Reiter unter dem Banner: Filme, Serien, DEFA, Weihnachtsfilme …
+                                LibraryTabs(sortedLibs, onOpen)
+                            }
                             e.id == layout.ANNIVERSARY -> AnniversaryRow(client, onOpen)
                             e.id == layout.BIRTH_YEAR -> BirthYearRow(client, onOpen)
                             e.id == layout.CHRISTMAS -> if (com.example.sunflix.data.Christmas.isSeason()) {
@@ -191,4 +195,30 @@ private fun BirthYearRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
         )
     }
     PosterRow(list.take(30), client, onOpen)
+}
+
+
+/** Reiter-Leiste mit allen Bibliotheken (unter dem Banner). */
+@Composable
+private fun LibraryTabs(libs: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
+    if (libs.isEmpty()) return
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (isTvDevice()) 24.dp else 16.dp, vertical = 8.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+    ) {
+        items(libs.size) { i ->
+            val lib = libs[i]
+            val icon = when {
+                lib.type == "BoxSet" && lib.name == com.example.sunflix.data.Christmas.COLLECTION -> "🎄"
+                lib.collectionType == "movies" -> "🎬"
+                lib.collectionType == "tvshows" -> "📺"
+                lib.collectionType == "music" -> "🎵"
+                lib.collectionType == "homevideos" -> "📷"
+                lib.collectionType == "boxsets" -> "📚"
+                lib.collectionType == "livetv" -> "📡"
+                else -> "📁"
+            }
+            PillButton("$icon  ${lib.name}", { onOpen(lib) })
+        }
+    }
 }
