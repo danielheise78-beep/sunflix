@@ -23,6 +23,10 @@ data class Skin(
     val logoFirst: String,
     val logoSecond: String,
     val effect: Effect = Effect.None,
+    /** „Glas“-Look: dunkle, durchscheinende Knöpfe/Plaketten mit dünnem grauen Rand */
+    val glass: Boolean = false,
+    /** Farbe des Fokus-Rahmens (Fernbedienung); null = Standard */
+    val focus: Color? = null,
 ) {
     /** Bei Themen-Skins wird „Sun“ im Logo in der Hauptfarbe gezeigt. */
     val themed: Boolean get() = effect != Effect.None
@@ -135,7 +139,26 @@ object Skins {
         effect = Effect.None,
     )
 
-    val all = listOf(Standard, Cinema, Christmas, NewYear, Party)
+    /** „Modern“: kühles Dunkel, blaue Akzente, Glas-Plaketten und schmaler blauer Fokus-Rahmen. */
+    val Modern = Skin(
+        id = "modern",
+        label = "✦ Modern",
+        primary = Color(0xFF3D8BFF),      // Blau
+        onPrimary = Color.White,
+        highlight = Color(0xFF6AA8FF),
+        secondary = Color(0xFF3D8BFF),
+        background = Color(0xFF0B0D12),   // fast schwarz, leicht kühl
+        surface = Color(0xFF151922),
+        surfaceHigh = Color(0xFF1F2430),
+        muted = Color(0xFFA6AEBF),
+        logoSymbol = "✦",
+        logoFirst = "Sun",
+        logoSecond = "flix",
+        glass = true,
+        focus = Color(0xFF3D8BFF),
+    )
+
+    val all = listOf(Standard, Modern, Cinema, Christmas, NewYear, Party)
 
     /** "auto" = Weihnachten vom 1. Dezember bis 6. Januar, sonst Standard. */
     fun resolve(setting: String): Skin = when (setting) {

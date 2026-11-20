@@ -1,5 +1,7 @@
 package com.example.sunflix.ui
 
+import androidx.compose.foundation.border
+
 import androidx.compose.runtime.setValue
 
 import androidx.compose.runtime.getValue
@@ -128,15 +130,25 @@ fun PillButton(
     val shape = RoundedCornerShape(6.dp)
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, label = "pill")
+    val skin = com.example.sunflix.ui.theme.SkinState.current
+    // „Modern“: dunkles Glas mit dünnem grauen Rand, Fokus = blauer Rahmen; sonst weiß bei Fokus
     val bg = when {
+        skin.glass && focused -> if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f)
         focused -> Color.White
         primary -> MaterialTheme.colorScheme.primary
+        skin.glass -> Color.Black.copy(alpha = 0.45f)
         else -> Color.White.copy(alpha = 0.12f)
     }
     val fg = when {
+        skin.glass -> Color.White
         focused -> Color(0xFF101013)
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> Color.White
+    }
+    val borderColor = when {
+        skin.glass && focused -> skin.focus ?: Color.White
+        skin.glass -> Color.White.copy(alpha = 0.28f)
+        else -> Color.Transparent
     }
     Box(
         modifier
@@ -146,6 +158,7 @@ fun PillButton(
             .heightIn(min = 34.dp)
             .clip(shape)
             .background(bg)
+            .border(if (skin.glass) (if (focused) 2.dp else 1.dp) else 0.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
@@ -153,7 +166,7 @@ fun PillButton(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (primary || focused) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (primary || focused || skin.glass) FontWeight.Bold else FontWeight.Medium,
             color = fg,
             maxLines = 1
         )

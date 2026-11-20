@@ -77,7 +77,9 @@ sealed interface Load<out T> {
  */
 fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val color = SunYellow
+    val skinFocus = com.example.sunflix.ui.theme.SkinState.current.focus
+    val color = skinFocus ?: SunYellow
+    val width = if (skinFocus != null) 2.dp else 3.dp
     Modifier
         .onFocusChanged { focused = it.isFocused }
         .graphicsLayer {
@@ -85,7 +87,7 @@ fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = compo
             scaleX = scale
             scaleY = scale
         }
-        .border(if (focused) 3.dp else 0.dp, if (focused) color else androidx.compose.ui.graphics.Color.Transparent, shape)
+        .border(if (focused) width else 0.dp, if (focused) color else androidx.compose.ui.graphics.Color.Transparent, shape)
 }
 
 /** Läuft die App auf einem Fernseher (Android TV / Fire TV)? */
@@ -283,6 +285,7 @@ fun PosterCard(
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    val skinFocus = com.example.sunflix.ui.theme.SkinState.current.focus
     var longKey by remember { mutableStateOf(false) }
     var keyDownAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "focus")
@@ -323,7 +326,11 @@ fun PosterCard(
                     shape = RoundedCornerShape(8.dp); clip = true
                 }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(if (focused) 3.dp else 0.dp, if (focused) Color0White else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
+                .border(
+                    if (focused) (if (skinFocus != null) 2.dp else 3.dp) else 0.dp,
+                    if (focused) (skinFocus ?: Color0White) else androidx.compose.ui.graphics.Color.Transparent,
+                    RoundedCornerShape(8.dp)
+                )
         ) {
             // Name liegt immer darunter – sichtbar, solange kein Bild da ist oder es fehlt
             Text(

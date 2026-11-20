@@ -147,8 +147,17 @@ fun BoxScope.CoverTreatment(item: EmbyItem, wide: Boolean) {
                 .padding(start = 5.dp, end = 5.dp, top = if (top) 26.dp else 5.dp, bottom = if (bottom) 9.dp else 5.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            val glass = com.example.sunflix.ui.theme.SkinState.current.glass
             list.take(3).forEach { b ->
-                Text(
+                if (glass) Text(
+                    // „Modern“: Plaketten aus dunklem Glas mit dünnem grauen Rand und fetter weißer Schrift
+                    b,
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, maxLines = 1
+                ) else Text(
                     b,
                     Modifier.clip(RoundedCornerShape(3.dp))
                         .background(
