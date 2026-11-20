@@ -63,6 +63,7 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     private var player: ExoPlayer? = null
+    private var mediaSession: SunflixSession? = null
     /** Position beim Pausieren → X-Ray-Panel (null = ausgeblendet) */
     private var xrayAt by mutableStateOf<Long?>(null)
     private var usedFallback = false
@@ -124,6 +125,16 @@ class VideoPlayerActivity : ComponentActivity() {
         val startMs = intent.getLongExtra(EXTRA_START, 0L)
         val exo = ExoPlayer.Builder(this).build()
         player = exo
+        // Wiedergabe-Status an Android melden (Google Home „Kino-Modus“, Assistant, Medientasten)
+        val session = SunflixSession(this, title.ifBlank { "Sunflix" },
+            onPlay = { exo.play() }, onPause = { exo.pause() }, onSeek = { exo.seekTo(it) }, onStop = { finish() })
+        mediaSession = session
+        exo.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) = session.update(isPlaying, exo.currentPosition)
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) session.update(false, exo.currentPosition, ended = true)
+            }
+        })
 
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -414,6 +425,8 @@ class VideoPlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         com.example.sunflix.data.FaceId.grabber = null
         player?.let { reporter?.stop(it.currentPosition) }
+        mediaSession?.release()
+        mediaSession = null
         player?.release()
         player = null
         super.onDestroy()

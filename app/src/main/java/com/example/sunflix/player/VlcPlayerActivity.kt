@@ -123,6 +123,9 @@ class VlcPlayerActivity : ComponentActivity() {
             }
         )
         player = MediaPlayer(libVlc)
+        mediaSession = SunflixSession(this, intent.getStringExtra(EXTRA_TITLE) ?: "Sunflix",
+            onPlay = { player.play() }, onPause = { player.pause() },
+            onSeek = { seekTo(it) }, onStop = { finish() })
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> {
@@ -131,10 +134,12 @@ class VlcPlayerActivity : ComponentActivity() {
                     ui.playing = true
                     ui.buffering = false
                     refreshTitles()
+                    mediaSession.update(true, player.time)
                 }
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
                     if (ui.playing) reporter?.pauseChanged(player.time, true)
                     ui.playing = false
+                    mediaSession.update(false, player.time, ended = event.type == MediaPlayer.Event.Stopped)
                 }
                 MediaPlayer.Event.Buffering -> ui.buffering = event.buffering < 100f
                 MediaPlayer.Event.TimeChanged -> ui.timeMs = event.timeChanged
@@ -212,8 +217,11 @@ class VlcPlayerActivity : ComponentActivity() {
         player.detachViews()
     }
 
+    private lateinit var mediaSession: SunflixSession
+
     override fun onDestroy() {
         com.example.sunflix.data.FaceId.grabber = null
+        if (::mediaSession.isInitialized) mediaSession.release()
         reporter?.stop(ui.timeMs)
         player.setEventListener(null)
         player.stop()
