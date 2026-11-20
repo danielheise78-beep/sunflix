@@ -1,5 +1,17 @@
 package com.example.sunflix.ui
 
+import androidx.compose.ui.unit.sp
+
+import androidx.compose.ui.text.font.FontWeight
+
+import androidx.compose.material3.Text
+
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -35,54 +47,83 @@ import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Sonnenaufgang beim Start: Strahlen fahren aus, Schriftzug erscheint, dazu ein kurzer Klang. Antippen überspringt. */
+/**
+ * Kino-Start (eigener Sunflix-Stil): Schriftzug schlägt mit tiefem Schlag ein, leuchtet auf,
+ * dann fliegt die Kamera in die Sonne – farbige Lichtstreifen rasen vorbei. Antippen überspringt.
+ */
 @Composable
 fun SplashOverlay(onDone: () -> Unit) {
     val context = LocalContext.current
-    val rise = remember { Animatable(0f) }
-    val rays = remember { Animatable(0f) }
+    val impact = remember { Animatable(0f) }   // Schriftzug schlägt ein
+    val glow = remember { Animatable(0f) }
+    val zoom = remember { Animatable(0f) }     // Flug in die Sonne
     val fade = remember { Animatable(1f) }
+    var finished by remember { mutableStateOf(false) }
+    val finish = { if (!finished) { finished = true; onDone() } }
 
     LaunchedEffect(Unit) {
         val player = if (Settings(context).startSound) runCatching {
-            MediaPlayer.create(context, R.raw.sunflix_intro)?.apply { setVolume(0.6f, 0.6f); setOnCompletionListener { it.release() }; start() }
+            MediaPlayer.create(context, R.raw.sunflix_cinema)?.apply { setVolume(0.8f, 0.8f); setOnCompletionListener { it.release() }; start() }
         }.getOrNull() else null
-        launch { rise.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-        delay(300)
-        rays.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-        delay(500)
-        fade.animateTo(0f, tween(450))
-        onDone()
+        delay(330)
+        launch { impact.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
+        delay(150)
+        glow.animateTo(1f, tween(600))
+        delay(450)
+        zoom.animateTo(1f, tween(1250, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+        fade.animateTo(0f, tween(380))
+        finish()
         if (player != null) runCatching { if (!player.isPlaying) player.release() }
     }
 
     val sun = SunYellow
+    val streakColors = listOf(sun, Color(0xFFFF8A00), Color(0xFFE63946), Color(0xFFFFE066), Color.White, Color(0xFFFFB627))
     Box(
-        Modifier.fillMaxSize().alpha(fade.value).background(Night).clickable { onDone() },
+        Modifier.fillMaxSize().alpha(fade.value).background(Color.Black).clickable { finish() },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Canvas(Modifier.size(170.dp).scale(0.6f + 0.4f * rise.value)) {
-                val c = center
-                val r = size.minDimension * 0.22f
-                // Strahlen
-                for (i in 0 until 12) {
-                    val a = Math.toRadians(i * 30.0 - 90)
-                    val inner = r * 1.35f
-                    val outer = inner + r * 0.9f * rays.value
-                    drawLine(
-                        sun.copy(alpha = rays.value),
-                        Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
-                        Offset(c.x + outer * cos(a).toFloat(), c.y + outer * sin(a).toFloat()),
-                        strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round
+        // Lichtstreifen beim Flug in die Sonne
+        Canvas(Modifier.fillMaxSize()) {
+            val z = zoom.value
+            val c = center
+            // Leuchten in der Mitte
+            drawCircle(
+                Brush.radialGradient(listOf(sun.copy(alpha = 0.55f * glow.value), Color.Transparent), c, size.minDimension * (0.25f + z * 1.6f)),
+                size.minDimension * (0.25f + z * 1.6f), c
+            )
+            if (z > 0f) {
+                val n = 34
+                val spacing = size.width / 60f * (1f + z * 9f)
+                for (i in 0 until n) {
+                    val k = i - n / 2
+                    val x = c.x + k * spacing * (1f + kotlin.math.abs(k) * 0.08f * z)
+                    val w = spacing * 0.55f
+                    val h = size.height * (0.15f + z * 1.4f) * (0.6f + ((i * 37) % 10) / 20f)
+                    val col = streakColors[i % streakColors.size]
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color.Transparent, col.copy(alpha = (0.9f * z).coerceAtMost(0.9f)), Color.Transparent),
+                            c.y - h / 2, c.y + h / 2),
+                        topLeft = Offset(x - w / 2, c.y - h / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h)
                     )
                 }
-                // Leuchten + Sonne
-                drawCircle(Brush.radialGradient(listOf(sun.copy(alpha = 0.35f * rise.value), Color.Transparent), c, r * 3f), r * 3f, c)
-                drawCircle(sun, r * rise.value.coerceAtLeast(0.05f), c)
+                // Am Ende: alles wird hell
+                drawRect(sun.copy(alpha = (z - 0.75f).coerceAtLeast(0f) * 2.4f))
             }
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.alpha(rays.value)) { SunflixWordmark() }
+        }
+        // Schriftzug: schlägt groß ein, fliegt dann auf die Kamera zu
+        val scale = (1.9f - 0.9f * impact.value) * (1f + zoom.value * zoom.value * 7f)
+        Column(
+            Modifier.scale(scale).alpha(impact.value * (1f - zoom.value).coerceIn(0f, 1f)),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("☀", fontSize = 64.sp, color = sun)
+            Text(
+                "SUNFLIX", fontSize = 58.sp, fontWeight = FontWeight.Black, color = sun, letterSpacing = 6.sp,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = androidx.compose.ui.graphics.Shadow(sun.copy(alpha = 0.9f * glow.value), Offset.Zero, 40f * glow.value)
+                )
+            )
         }
     }
 }
