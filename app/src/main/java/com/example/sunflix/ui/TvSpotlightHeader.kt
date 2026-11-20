@@ -53,6 +53,12 @@ fun TvSpotlightHeader(client: EmbyClient, fallback: EmbyItem?, actions: @Composa
         Crossfade(shown, animationSpec = tween(350), label = "spotlight") { it ->
             if (it != null) SpotlightContent(client, it)
         }
+        // Oben links: Logo mit Datum und Uhrzeit
+        Row(Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            SunflixWordmark()
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 14.dp))
+            ClockText()
+        }
         Row(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 20.dp)) { actions() }
     }
 }

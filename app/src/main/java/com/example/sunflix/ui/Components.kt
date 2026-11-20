@@ -202,7 +202,11 @@ fun TopBar(
         } else {
             Spacer(Modifier.width(8.dp))
         }
-        if (onBack == null && title == "Sunflix") SunflixWordmark() else Text(
+        if (onBack == null && title == "Sunflix") {
+            SunflixWordmark()
+            Spacer(Modifier.width(12.dp))
+            ClockText()
+        } else Text(
             title,
             style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
@@ -215,6 +219,26 @@ fun TopBar(
 }
 
 private val Color0White = androidx.compose.ui.graphics.Color.White
+
+/** Datum und Uhrzeit, z. B. „Fr. 20.11. · 05:49“ – aktualisiert sich jede Minute. */
+@Composable
+fun ClockText(modifier: Modifier = Modifier) {
+    var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            now = java.time.LocalDateTime.now()
+            kotlinx.coroutines.delay(((60 - now.second) * 1000L).coerceAtLeast(1000L))
+        }
+    }
+    val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("EE dd.MM. · HH:mm", java.util.Locale.GERMANY) }
+    Text(
+        now.format(fmt),
+        modifier,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1
+    )
+}
 
 @Composable
 fun SunflixWordmark() {
