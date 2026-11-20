@@ -274,9 +274,11 @@ fun SettingsScreen(
                 }
                 if (!com.example.sunflix.data.Platform.isDesktop) Card("🍿 Kino-Vorfilm") {
                     var cinema by remember { mutableStateOf(settings.cinemaIntro) }
-                    Text("Vor Filmen: Vorhang, Gong und Ansage wie im Kino – Taste oder Tippen überspringt.",
+                    Text("Vor Filmen: Vorhang und Gong wie im Kino – Taste oder Tippen überspringt.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Choice("Kino-Vorfilm vor Filmen zeigen", cinema) { cinema = !cinema; settings.cinemaIntro = cinema }
+                    var voice by remember { mutableStateOf(settings.cinemaVoice) }
+                    if (cinema) Choice("Gesprochene Ansage (Systemstimme)", voice) { voice = !voice; settings.cinemaVoice = voice }
                 }
 
             }

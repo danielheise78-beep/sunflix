@@ -75,8 +75,17 @@ class CinemaIntroActivity : ComponentActivity() {
         val year = intent.getIntExtra(EXTRA_YEAR, 0).takeIf { it > 0 }
 
         // Ansage vorbereiten (startet, sobald die Sprachausgabe bereit ist)
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale.GERMANY
+        // Gesprochene Ansage nur, wenn eingeschaltet – dann mit der besten deutschen Stimme des Geräts
+        if (com.example.sunflix.data.Settings(this).cinemaVoice) tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) tts?.let { t ->
+                t.language = Locale.GERMANY
+                runCatching {
+                    t.voices?.filter { it.locale.language == "de" && !it.features.contains("notInstalled") }
+                        ?.maxByOrNull { it.quality }?.let { t.voice = it }
+                }
+                t.setSpeechRate(0.92f)
+                t.setPitch(0.9f)
+            }
         }
 
         setContent {
