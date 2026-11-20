@@ -276,10 +276,11 @@ class AiClient(private val apiKey: String, private val model: String, private va
         if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """
             Du erstellst Felder für ein lustiges Film-Bingo, das eine Familie beim gemeinsamen Schauen spielt.
-            Erstelle genau 30 kurze Ereignisse (höchstens 6 Wörter), die in diesem Film bzw. dieser Folge passieren können:
-            typische Momente des Genres, Running Gags, Eigenheiten der Figuren, Dinge im Bild, typische Sätze.
+            Schreibe genau 30 kurze Ereignisse (höchstens 6 Wörter), die in diesem Film bzw. dieser Folge passieren können:
+            typische Momente des Genres, Eigenheiten der Figuren, Dinge im Bild, typische Situationen.
             Mische sichere und seltenere Ereignisse. KEINE Spoiler (kein Ende, keine Wendungen, keine Tode).
-            Deutsch, locker und witzig. Antworte NUR mit JSON: {"felder": ["…", "…"]}
+            Deutsch, locker und witzig.
+            Antworte NUR mit den 30 Zeilen, eine pro Zeile, ohne Nummern, ohne Aufzählungszeichen, ohne Anführungszeichen.
         """.trimIndent()
         val body = JSONObject()
             .put("model", model)
@@ -292,9 +293,20 @@ class AiClient(private val apiKey: String, private val model: String, private va
         var last: Exception? = null
         repeat(2) {
             try {
-                val arr = extractJson(post(body)).optJSONArray("felder") ?: JSONArray()
-                val list = (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.distinct()
-                if (list.size >= 24) return@withContext list
+                val text = post(body)
+                // Zeilen säubern: Nummern, Spiegelstriche, Anführungszeichen, JSON-Reste entfernen
+                val list = text.lines()
+                    .map { it.trim().trimStart('-', '*', '•', '·', ' ').replace(Regex("^\\d+[.)]\\s*"), "") }
+                    .map { it.trim().trim('"', '„', '“', '”', ',', '[', ']', '{', '}').trim() }
+                    .filter { it.length in 3..60 && !it.startsWith("felder", true) && !it.contains("```") }
+                    .distinct()
+                if (list.size >= 16) {
+                    // Zu wenige? Mit allgemeinen Film-Momenten auffüllen
+                    val filler = listOf("Jemand rennt", "Telefon klingelt", "Dramatische Musik", "Ein Kuss", "Jemand lügt",
+                        "Auto-Szene", "Jemand isst", "Tür knallt", "Jemand flüstert", "Zeitlupe", "Jemand weint", "Explosion")
+                    return@withContext (list + filler.filter { it !in list }).take(maxOf(24, list.size))
+                }
+                last = EmbyException("nur ${list.size} Felder")
             } catch (e: Exception) { last = e }
         }
         throw EmbyException("Die KI hat keine Bingo-Karte geliefert – bitte nochmal versuchen" + (last?.message?.let { " ($it)" } ?: ""))

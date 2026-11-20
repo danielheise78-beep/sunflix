@@ -1,5 +1,7 @@
 package com.example.sunflix.ui
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+
 import androidx.compose.ui.focus.focusRestorer
 
 import androidx.compose.ui.focus.focusRequester
@@ -279,12 +281,31 @@ fun PosterCard(
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    var longKey by remember { mutableStateOf(false) }
+    var keyDownAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "focus")
     Column(
         sized
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) TvSpotlight.item = item
+            }
+            // Fernbedienung: OK gedrückt halten oder Menü-Taste (≡) öffnet das Schnellmenü
+            .onPreviewKeyEvent { e ->
+                val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter ||
+                    e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter
+                val down = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                val up = e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp
+                when {
+                    e.key == androidx.compose.ui.input.key.Key.Menu && up -> { menu = true; true }
+                    ok && down -> {
+                        val now = System.currentTimeMillis()
+                        if (keyDownAt == 0L) { keyDownAt = now; false }   // erster Druck: normal weiter
+                        else { if (!longKey && now - keyDownAt > 450) { longKey = true; menu = true }; true }
+                    }
+                    ok && up -> { keyDownAt = 0L; if (longKey) { longKey = false; true } else false }
+                    else -> false
+                }
             }
             .combinedClickable(onClick = onClick, onLongClick = { menu = true })
     ) {
@@ -437,15 +458,18 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
     // Eigener, langlebiger Bereich: das Menü schließt sich sofort, die Aktion soll trotzdem zu Ende laufen
     val scope = QuickMenuScope
     fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
+    // Fernbedienung: Das Loslassen der lang gedrückten OK-Taste darf nicht gleich den ersten Menüpunkt auslösen
+    val openedAt = remember { System.currentTimeMillis() }
+    fun guard(action: () -> Unit): () -> Unit = { if (System.currentTimeMillis() - openedAt > 700) action() }
     androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
         Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, maxLines = 1)
         if (!item.isFolder) androidx.compose.material3.DropdownMenuItem(
             text = { Text("▶ Abspielen") },
-            onClick = { onDismiss(); com.example.sunflix.player.Playback.play(context, client, item, if (item.resumeMs > 60_000) item.resumeMs else 0L) }
+            onClick = guard { onDismiss(); com.example.sunflix.player.Playback.play(context, client, item, if (item.resumeMs > 60_000) item.resumeMs else 0L) }
         )
         androidx.compose.material3.DropdownMenuItem(
             text = { Text(if (item.favorite) "★ Von meiner Liste entfernen" else "☆ Auf meine Liste") },
-            onClick = {
+            onClick = guard {
                 onDismiss()
                 scope.launch { runCatching { client.setFavorite(item.id, !item.favorite) }.onSuccess { com.example.sunflix.data.DataRefresh.bump() }
                     .onSuccess { toast(if (item.favorite) "Von der Liste entfernt" else "Auf deiner Liste") } }
@@ -453,7 +477,7 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
         )
         if (item.resumeMs > 0 && !item.isFolder) androidx.compose.material3.DropdownMenuItem(
             text = { Text("✕ Aus „Weiterschauen“ entfernen") },
-            onClick = {
+            onClick = guard {
                 onDismiss()
                 scope.launch {
                     runCatching { client.removeFromResume(item.id) }
@@ -464,14 +488,14 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
         )
         if (item.type != "CollectionFolder" && item.type != "UserView") androidx.compose.material3.DropdownMenuItem(
             text = { Text(if (item.played) "○ Als ungesehen markieren" else "✓ Als gesehen markieren") },
-            onClick = {
+            onClick = guard {
                 onDismiss()
                 scope.launch { runCatching { client.setPlayed(item.id, !item.played) }.onSuccess { com.example.sunflix.data.DataRefresh.bump(); toast("Gespeichert") } }
             }
         )
         if (!item.isFolder && !item.isDiscFolder) androidx.compose.material3.DropdownMenuItem(
             text = { Text("⬇ Herunterladen") },
-            onClick = {
+            onClick = guard {
                 onDismiss()
                 scope.launch {
                     runCatching { com.example.sunflix.data.Downloads.start(context, client, item, compact = false) }
@@ -479,7 +503,7 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
                 }
             }
         )
-        androidx.compose.material3.DropdownMenuItem(text = { Text("ℹ Details") }, onClick = { onDismiss(); onOpen() })
+        androidx.compose.material3.DropdownMenuItem(text = { Text("ℹ Details") }, onClick = guard { onDismiss(); onOpen() })
     }
 }
 

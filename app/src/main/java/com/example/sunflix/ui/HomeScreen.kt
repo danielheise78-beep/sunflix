@@ -200,7 +200,10 @@ private fun BirthYearRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
 
 /** Reiter-Leiste mit allen Bibliotheken (unter dem Banner). */
 @Composable
-private fun LibraryTabs(libs: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
+private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
+    // Reihenfolge und Sichtbarkeit aus „Layout & Skalierung“
+    val order = com.example.sunflix.data.AppLayout.merge(com.example.sunflix.data.AppLayout.libTabs, all.map { it.id })
+    val libs = order.filter { it.visible }.mapNotNull { e -> all.firstOrNull { it.id == e.id } }
     if (libs.isEmpty()) return
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (isTvDevice()) 24.dp else 16.dp, vertical = 8.dp),

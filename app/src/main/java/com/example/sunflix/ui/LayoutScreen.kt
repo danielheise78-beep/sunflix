@@ -50,8 +50,8 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
             // ---------- Skalierung ----------
             Section("🔍 Skalierung") {
                 Text(
-                    "Macht Schrift, Cover und Knöpfe größer oder kleiner. „Automatisch“ wählt am Handy 100 %, " +
-                        "am Tablet 110 % und am Fernseher 120 %.",
+                    "Macht Schrift, Cover und Knöpfe größer oder kleiner. „Automatisch“ wählt am Handy 92 %, am PC 90 %, " +
+                        "am Tablet 95 % und am Fernseher 80 %.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -92,6 +92,22 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
                         else -> id
                     }
                     ReorderList(entries, ::label, locked = emptySet()) { AppLayout.saveHome(context, it) }
+                }
+            }
+
+            // ---------- Reiter unter dem Banner ----------
+            Section("🗂 Reiter unter dem Banner") {
+                Text(
+                    "Welche Bibliotheken als Reiter unter dem Banner stehen (Filme, Serien, DEFA …) – Reihenfolge mit ▲ ▼, ausblenden mit dem Schalter.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                LoadView(libraries) { libs ->
+                    val entries = AppLayout.merge(AppLayout.libTabs, libs.map { it.id })
+                    ReorderList(entries, { id -> libs.firstOrNull { it.id == id }?.name ?: id }, locked = emptySet()) {
+                        AppLayout.saveLibTabs(context, it)
+                    }
                 }
             }
 

@@ -322,6 +322,7 @@ async def info(request: Request):
         "YouTube": bool(db.get("youtube_key")) and _yt_allowed(u), "YouTubeChannels": _channels(),
         "ChristmasServer": db.get("xmas_enabled") == "1",
         "League": True,
+        "Quality": True,
     }
 
 
@@ -431,6 +432,47 @@ async def youtube(request: Request):
         return {"Status": r.status_code, "Body": r.text}
     except Exception as e:
         return {"Status": 502, "Body": f"YouTube nicht erreichbar: {e}"}
+
+
+# ---------- 🩺 Qualität (für die App, nur Administratoren) ----------
+
+async def _admin(request: Request) -> dict:
+    u = await app_user(request)
+    if not u["admin"]:
+        raise HTTPException(403, "Nur für Administratoren")
+    return u
+
+
+@app.get("/Sunflix/Quality")
+async def app_quality(request: Request):
+    await _admin(request)
+    return {"Running": quality.running, "Status": db.get("q_status"), "Last": db.num("q_last"),
+            "MinHeight": int(db.num("q_min_height", 720)), "NeedGerman": db.get("q_need_german") == "1",
+            "Auto": db.get("q_auto") == "1", "HasEmbyKey": bool(db.get("emby_api_key")),
+            "Results": [{"Name": r["name"], "Year": r.get("year"), "Tmdb": r.get("tmdb"), "Height": r.get("height"),
+                         "Issues": r.get("issues", [])} for r in quality.results()]}
+
+
+@app.post("/Sunflix/Quality")
+async def app_quality_post(request: Request):
+    await _admin(request)
+    body = await request.json()
+    action = body.get("Action")
+    if "MinHeight" in body:
+        db.put("q_min_height", str(int(body["MinHeight"])))
+    if "NeedGerman" in body:
+        db.put("q_need_german", "1" if body["NeedGerman"] else "0")
+    if "Auto" in body:
+        db.put("q_auto", "1" if body["Auto"] else "0")
+    if action == "scan" and not quality.running:
+        asyncio.create_task(quality.scan())
+        return {"Message": "Prüfung läuft …"}
+    if action == "upgrade":
+        ids = [int(i) for i in body.get("Tmdb", []) if str(i).isdigit()]
+        if not ids:
+            ids = [r["tmdb"] for r in quality.results() if r.get("tmdb")]
+        return {"Message": await quality.upgrade(ids)}
+    return {"Message": "Gespeichert"}
 
 
 # ---------- 🏆 Familien-Liga ----------

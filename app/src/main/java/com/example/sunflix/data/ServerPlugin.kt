@@ -114,6 +114,9 @@ object ServerPlugin {
         return r.optInt("Status") to r.optString("Body")
     }
 
+    /** 🩺 Qualitäts-Wächter (nur Sunflix-Server, Admins). */
+    fun qualityBlocking(body: JSONObject? = null): String = c().pluginBlocking("/Quality", body, 60_000, base)
+
     /** 🏆 Familien-Liga (nur Sunflix-Server): GET ohne body, POST mit body. */
     fun leagueBlocking(body: JSONObject? = null): String = c().pluginBlocking("/League", body, 15_000, base)
 

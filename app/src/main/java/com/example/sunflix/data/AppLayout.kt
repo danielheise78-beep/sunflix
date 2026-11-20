@@ -27,6 +27,8 @@ object AppLayout {
 
     var home by mutableStateOf<List<LayoutEntry>>(emptyList())
     var tabs by mutableStateOf<List<LayoutEntry>>(emptyList())
+    /** Reiter unter dem Banner (Bibliotheken): Reihenfolge + sichtbar */
+    var libTabs by mutableStateOf<List<LayoutEntry>>(emptyList())
     /** 0 = automatisch, sonst Faktor (0.8 … 1.4) */
     var scale by mutableFloatStateOf(0f)
 
@@ -39,6 +41,7 @@ object AppLayout {
         val p = prefs(context)
         home = decode(p.getString("home", "") ?: "")
         tabs = decode(p.getString("tabs", "") ?: "")
+        libTabs = decode(p.getString("libTabs", "") ?: "")
         scale = p.getFloat("scale", 0f)
     }
 
@@ -50,6 +53,11 @@ object AppLayout {
     fun saveTabs(context: Context, list: List<LayoutEntry>) {
         tabs = list
         prefs(context).edit { putString("tabs", encode(list)) }
+    }
+
+    fun saveLibTabs(context: Context, list: List<LayoutEntry>) {
+        libTabs = list
+        prefs(context).edit { putString("libTabs", encode(list)) }
     }
 
     fun saveScale(context: Context, value: Float) {

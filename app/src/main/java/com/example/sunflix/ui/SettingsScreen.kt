@@ -90,7 +90,7 @@ fun SettingsScreen(
         Triple("services", if (isAdmin) "🔑 Dienste & API-Schlüssel" else "🙋 Wünsche & Jahrgang",
             if (isAdmin) "Seerr, Sonarr, Radarr, SABnzbd, KI, AudD" else "Seerr-Anmeldung, Geburtsjahr"),
         Triple("kids", "🧒 Kinder-Modus", "Altersgrenze und PIN"),
-        Triple("tools", "🧰 Werkzeuge", "Erfolge, Rückblick" + if (isAdmin) ", Server-Verwaltung" else ""),
+        Triple("tools", "🧰 Werkzeuge", "Erfolge, Rückblick" + if (isAdmin) ", Server-Verwaltung, Qualitäts-Wächter" else ""),
         Triple("about", "🩺 Diagnose & Info", "Fehlersuche, Absturzberichte, Version"),
     )
     Column(Modifier.fillMaxSize()) {
@@ -160,6 +160,7 @@ fun SettingsScreen(
                     OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
                     OutlinedButton(onClick = { onAdminTool("collections") }, modifier = Modifier.fillMaxWidth()) { Text("🗂 KI-Sammlungen") }
                     OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
+                    OutlinedButton(onClick = { onAdminTool("quality") }, modifier = Modifier.fillMaxWidth()) { Text("🩺 Qualitäts-Wächter (schlechte Kopien ersetzen)") }
                     OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
                     OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
                     }

@@ -64,6 +64,7 @@ sealed interface Screen {
     data object Wrapped : Screen
     data object Favorites : Screen
     data object League : Screen
+    data object Quality : Screen
     data class Bingo(val id: String) : Screen
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
@@ -267,6 +268,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                                     "collections" -> Screen.Collections
                                     "wrapped" -> Screen.Wrapped
                                     "cleanup" -> Screen.Cleanup
+                                    "quality" -> Screen.Quality
                                     else -> Screen.ServerTools
                                 }
                             )
@@ -300,6 +302,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
                 is Screen.Bingo -> com.example.sunflix.ui.BingoScreen(client, screen.id, onBack = pop)
                 Screen.League -> com.example.sunflix.ui.LeagueScreen(onBack = pop)
+                Screen.Quality -> com.example.sunflix.ui.QualityScreen(onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
                 Screen.Wrapped -> com.example.sunflix.ui.WrappedScreen(client, onBack = pop)
                 Screen.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) }, onBack = pop)
