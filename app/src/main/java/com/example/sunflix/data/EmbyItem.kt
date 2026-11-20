@@ -43,7 +43,28 @@ data class EmbyItem(
     /** Erscheinungsdatum (yyyy-MM-dd) */
     val premiereDate: String? = null,
     val logoTag: String? = null,
+    // Technik für die Cover-Plaketten (aus MediaStreams)
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
+    val hdrLabel: String? = null,
+    val audioLabel: String? = null,
+    val hasSubtitles: Boolean = false,
+    val is3D: Boolean = false,
 ) {
+    /** 4K / 1080p / 720p / SD für die Plakette */
+    val resLabel: String?
+        get() {
+            val h = videoHeight ?: return null
+            val w = videoWidth ?: 0
+            return when {
+                h >= 1600 || w >= 3200 -> "4K"
+                h >= 1000 || w >= 1900 -> "1080p"
+                h >= 700 || w >= 1260 -> "720p"
+                h > 0 -> "SD"
+                else -> null
+            }
+        }
+
     /**
      * Bilder für eine einheitliche Kachel: (Bildtyp, ItemId, Tag) in Reihenfolge.
      * wide = Querformat (Folgen-Bild, Thumb, Hintergrund), sonst Hochformat-Cover.
@@ -176,7 +197,46 @@ data class EmbyItem(
                 }
             } ?: emptyList(),
             communityRating = if (o.has("CommunityRating") && !o.isNull("CommunityRating")) o.getDouble("CommunityRating") else null,
-        )
+        ).withStreams(o)
+
+        /** Auflösung, HDR, Ton und Untertitel aus den MediaStreams lesen (für die Cover-Plaketten). */
+        private fun EmbyItem.withStreams(o: JSONObject): EmbyItem {
+            val streams = o.optJSONArray("MediaStreams") ?: o.optJSONArray("MediaSources")?.optJSONObject(0)?.optJSONArray("MediaStreams")
+            val is3d = o.str("Video3DFormat") != null
+            if (streams == null) return if (is3d) copy(is3D = true) else this
+            var w: Int? = null; var h: Int? = null; var hdr: String? = null; var audio: String? = null; var subs = false
+            var bestCh = 0
+            for (i in 0 until streams.length()) {
+                val st = streams.optJSONObject(i) ?: continue
+                when (st.optString("Type")) {
+                    "Video" -> if (h == null) {
+                        w = st.optInt("Width").takeIf { it > 0 }; h = st.optInt("Height").takeIf { it > 0 }
+                        val range = (st.optString("VideoRange") + " " + st.optString("ExtendedVideoType") + " " + st.optString("VideoRangeType")).lowercase()
+                        hdr = when {
+                            "dolby" in range || "dovi" in range -> "DV"
+                            "hdr10plus" in range || "hdr10+" in range -> "HDR10+"
+                            "hdr" in range || "hlg" in range -> "HDR"
+                            else -> null
+                        }
+                    }
+                    "Audio" -> {
+                        val title = (st.optString("DisplayTitle") + " " + st.optString("Profile") + " " + st.optString("Title")).lowercase()
+                        val ch = st.optInt("Channels")
+                        val label = when {
+                            "atmos" in title -> "Atmos"
+                            "dts:x" in title || "dts-x" in title -> "DTS:X"
+                            ch >= 8 -> "7.1"
+                            ch >= 6 -> "5.1"
+                            else -> null
+                        }
+                        val rank = when (label) { "Atmos" -> 10; "DTS:X" -> 9; "7.1" -> 8; "5.1" -> 6; else -> 0 }
+                        if (rank > bestCh) { bestCh = rank; audio = label }
+                    }
+                    "Subtitle" -> subs = true
+                }
+            }
+            return copy(videoWidth = w, videoHeight = h, hdrLabel = hdr, audioLabel = audio, hasSubtitles = subs, is3D = is3d)
+        }
     }
 }
 

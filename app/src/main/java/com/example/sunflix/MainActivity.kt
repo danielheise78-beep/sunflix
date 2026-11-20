@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
         SkinState.setting = com.example.sunflix.data.Settings(this).skin
         com.example.sunflix.data.KidsMode.load(com.example.sunflix.data.Settings(this))
         com.example.sunflix.data.AppLayout.load(this)
+        com.example.sunflix.ui.CoverArt.load(this)
         setContent {
             com.example.sunflix.ui.theme.SunflixTheme(
                 if (com.example.sunflix.data.KidsMode.active) com.example.sunflix.ui.theme.Skins.Kids

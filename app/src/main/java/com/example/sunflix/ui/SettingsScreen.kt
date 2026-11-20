@@ -187,6 +187,25 @@ fun SettingsScreen(
 
             }
             if (section == "look") {
+                Card("🖼 Cover-Gestaltung") {
+                    val ca = CoverArt
+                    Text("Hüllen-Look, TV-Rahmen für Folgen und Plaketten (Auflösung, HDR, Ton) auf den Covern – wie das Emby-Plugin CoverArt, direkt in der App.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Stil", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                    ca.STYLES.forEach { (v, l) -> Choice(l, ca.style == v) { ca.style = v; ca.save(context) } }
+                    if (ca.style != "off") {
+                        Text("Plaketten-Ecke", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        ca.CORNERS.forEach { (v, l) -> Choice(l, ca.corner == v) { ca.corner = v; ca.save(context) } }
+                        Text("Plaketten", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        Choice("Auflösung (4K, 1080p …)", ca.showRes) { ca.showRes = !ca.showRes; ca.save(context) }
+                        Choice("HDR / Dolby Vision", ca.showHdr) { ca.showHdr = !ca.showHdr; ca.save(context) }
+                        Choice("Ton (Atmos, 5.1 …)", ca.showAudio) { ca.showAudio = !ca.showAudio; ca.save(context) }
+                        Choice("Untertitel vorhanden (UT)", ca.showSubs) { ca.showSubs = !ca.showSubs; ca.save(context) }
+                        Choice("TV-Rahmen für Folgen", ca.tvFrame) { ca.tvFrame = !ca.tvFrame; ca.save(context) }
+                    }
+                }
+            }
+            if (section == "look") {
                 Card("🧩 Layout & Skalierung") {
                     Text("Reihen der Startseite und Reiter unten anordnen oder ausblenden, Größe der Oberfläche anpassen.")
                     Spacer(Modifier.height(8.dp))

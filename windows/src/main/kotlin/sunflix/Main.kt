@@ -74,6 +74,7 @@ fun main() {
     SkinState.setting = Settings(context).skin
     KidsMode.load(Settings(context))
     AppLayout.load(context)
+    com.example.sunflix.ui.CoverArt.load(context)
     BackgroundSync.schedule(context)
 
     application {

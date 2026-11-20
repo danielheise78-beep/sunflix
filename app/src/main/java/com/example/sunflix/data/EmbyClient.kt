@@ -42,7 +42,7 @@ class EmbyClient(
     private val keyName: String get() = if (isJellyfin) "ApiKey" else "api_key"
 
     companion object {
-        private const val FIELDS = "Overview,Path,ProductionYear,Genres,CommunityRating,OfficialRating,PrimaryImageAspectRatio" +
+        private const val FIELDS = "Overview,Path,ProductionYear,Genres,CommunityRating,OfficialRating,PrimaryImageAspectRatio,MediaStreams,Video3DFormat" +
             "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
 
         fun normalize(url: String): String {

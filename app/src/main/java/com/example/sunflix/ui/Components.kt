@@ -334,7 +334,10 @@ fun PosterCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             CoverImage(item, client, wide)
-            item.discLabel?.let { DiscBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
+            // 🖼 Cover-Gestaltung: Hülle, Rahmen und Plaketten
+            CoverTreatment(item, wide)
+            if (CoverArt.style == "off" || !(CoverArt.style == "case" || CoverArt.style == "slim"))
+                item.discLabel?.let { DiscBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             // Gesehen-Häkchen und Weiterschauen-Balken (wie in Emby)
             if (item.played) {
                 Text(
@@ -463,7 +466,25 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
     // Fernbedienung: Das Loslassen der lang gedrückten OK-Taste darf nicht gleich den ersten Menüpunkt auslösen
     val openedAt = remember { System.currentTimeMillis() }
     fun guard(action: () -> Unit): () -> Unit = { if (System.currentTimeMillis() - openedAt > 700) action() }
-    androidx.compose.material3.DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+    var armed by remember { mutableStateOf(false) }
+    var lastOkKey by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.material3.DropdownMenu(
+        expanded = true, onDismissRequest = onDismiss,
+        // Fernbedienung: Die noch gehaltene OK-Taste (Wiederholungen + Loslassen) darf keinen Menüpunkt auslösen
+        modifier = Modifier.onPreviewKeyEvent { e ->
+            val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter || e.key == androidx.compose.ui.input.key.Key.Enter ||
+                e.key == androidx.compose.ui.input.key.Key.NumPadEnter
+            if (!ok) false
+            else {
+                val now = System.currentTimeMillis()
+                val gap = now - lastOkKey
+                lastOkKey = now
+                // Erst ein neuer Tastendruck (nach einer Pause) macht das Menü „scharf“ – Wiederholungen der gehaltenen Taste nicht
+                if (!armed && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && gap > 300) armed = true
+                !armed
+            }
+        }
+    ) {
         Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, maxLines = 1)
         if (!item.isFolder) androidx.compose.material3.DropdownMenuItem(
             text = { Text("▶ Abspielen") },
