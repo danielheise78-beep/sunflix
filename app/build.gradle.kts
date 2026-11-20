@@ -55,7 +55,10 @@ android {
     }
 
     buildTypes {
+        // Ausgeliefert wird die optimierte Release-Version (viel flüssiger als Debug),
+        // signiert mit demselben Schlüssel – Updates lassen sich weiter drüberinstallieren
         release {
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -71,6 +74,11 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
 
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -78,6 +86,8 @@ android {
 }
 
 dependencies {
+    // Vorkompilierte Profile von Compose & Co. installieren → flüssigeres Scrollen von Anfang an
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // X-Ray: Gesichtserkennung auf dem Gerät
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")

@@ -82,13 +82,13 @@ jobs:
         if: env.HAS_PROJECT == 'true'
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --console=plain --stacktrace
+          ./gradlew assembleRelease --console=plain --stacktrace
 
       - name: APK umbenennen
         if: env.HAS_PROJECT == 'true'
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/Sunflix-1.${{ steps.version.outputs.build }}.apk"
 
       - name: Patches für kleine Updates erzeugen
         if: env.HAS_PROJECT == 'true'
