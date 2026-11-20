@@ -74,6 +74,8 @@ class PlaybackReporter(context: Context, private val itemId: String, url: String
             withContext(NonCancellable) {
                 runCatching { c.reportStopped(body(positionMs, false)) }
                 if (transcoding) c.stopEncoding(playSessionId)
+                // 🏆 Familien-Liga: Punkte, wenn zu Ende geschaut
+                com.example.sunflix.data.League.afterPlayback(c, itemId)
             }
         }
     }

@@ -272,6 +272,12 @@ fun SettingsScreen(
                         player = "vlc"; settings.player = "vlc"
                     }
                 }
+                if (!com.example.sunflix.data.Platform.isDesktop) Card("🍿 Kino-Vorfilm") {
+                    var cinema by remember { mutableStateOf(settings.cinemaIntro) }
+                    Text("Vor Filmen: Vorhang, Gong und Ansage wie im Kino – Taste oder Tippen überspringt.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Choice("Kino-Vorfilm vor Filmen zeigen", cinema) { cinema = !cinema; settings.cinemaIntro = cinema }
+                }
 
             }
             if (section == "play") {

@@ -51,6 +51,13 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Sunflix" />
 
+        <!-- 🍿 Kino-Vorfilm vor Filmen -->
+        <activity
+            android:name=".player.CinemaIntroActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.Sunflix" />
+
         <!-- VLC-Engine: DVD-/Blu-ray-ISOs mit Menü -->
         <activity
             android:name=".player.VlcPlayerActivity"

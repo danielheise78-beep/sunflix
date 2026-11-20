@@ -148,6 +148,14 @@ private fun QuizContent(client: EmbyClient, item: EmbyItem) {
                 }
                 Text(emoji, fontSize = 64.sp)
                 Text("$score von ${qs.size} richtig", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                // 🏆 Familien-Liga: 5 Punkte je richtige Antwort (pro Film einmal im Monat)
+                var leaguePoints by remember { mutableStateOf<Int?>(null) }
+                androidx.compose.runtime.LaunchedEffect(qs) {
+                    leaguePoints = com.example.sunflix.data.League.report("quiz", "quiz:${item.id}", score)
+                }
+                leaguePoints?.takeIf { it > 0 }?.let {
+                    Text("🏆 +$it Liga-Punkte", color = com.example.sunflix.ui.theme.SunYellow, fontWeight = FontWeight.Bold)
+                }
                 Text(
                     when {
                         score == qs.size -> "Perfekt – echter Filmprofi!"

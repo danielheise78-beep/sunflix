@@ -58,6 +58,7 @@ fun DetailScreen(
     onPerson: ((com.example.sunflix.data.Person) -> Unit)? = null,
     onQuiz: ((EmbyItem) -> Unit)? = null,
     onImages: ((EmbyItem, String) -> Unit)? = null,
+    onBingo: ((EmbyItem) -> Unit)? = null,
 ) {
     val refresh = rememberResumeCounter()
     val state by rememberLoad(itemId, refresh) { client.itemWithPeople(itemId) }
@@ -65,7 +66,7 @@ fun DetailScreen(
         LoadView(state) { item ->
             val tint = rememberCoverColor(item.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
             CoverTinted(tint) {
-                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages)
+                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages, onBingo)
             }
         }
         BackOverlay(onBack)
@@ -82,6 +83,7 @@ private fun DetailContent(
     onPerson: ((com.example.sunflix.data.Person) -> Unit)?,
     onQuiz: ((EmbyItem) -> Unit)?,
     onImages: ((EmbyItem, String) -> Unit)? = null,
+    onBingo: ((EmbyItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val wide = isWideLayout()
@@ -131,6 +133,7 @@ private fun DetailContent(
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))
                     PillButton("🎬 Szene", { onSceneSearch(item) })
                 if (onQuiz != null && isVideo) PillButton("❓ Quiz", { onQuiz(item) })
+                if (onBingo != null && isVideo) PillButton("🎯 Bingo", { onBingo(item) })
                 if (onSimilar != null) PillButton("✨ Ähnliches", { onSimilar(item) })
                 // VLC nur versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
                 if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) Box {

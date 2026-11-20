@@ -114,6 +114,9 @@ object ServerPlugin {
         return r.optInt("Status") to r.optString("Body")
     }
 
+    /** 🏆 Familien-Liga (nur Sunflix-Server): GET ohne body, POST mit body. */
+    fun leagueBlocking(body: JSONObject? = null): String = c().pluginBlocking("/League", body, 15_000, base)
+
     /** Song-Erkennung: MP3-Schnipsel an den Server, der fragt AudD. Liefert die AudD-Antwort. */
     fun songIdBlocking(audio: ByteArray): JSONObject {
         val req = JSONObject().put("AudioBase64", java.util.Base64.getEncoder().encodeToString(audio))

@@ -63,6 +63,8 @@ import com.example.sunflix.ui.theme.SkinState
 sealed interface Screen {
     data object Wrapped : Screen
     data object Favorites : Screen
+    data object League : Screen
+    data class Bingo(val id: String) : Screen
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
     data class Detail(val id: String) : Screen
@@ -230,6 +232,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         onAchievements = { push(Screen.Achievements) },
                         onWrapped = { push(Screen.Wrapped) },
                         onFavorites = { push(Screen.Favorites) },
+                        onLeague = { push(Screen.League) },
                         onVoice = { com.example.sunflix.data.DeepLink.voice = true; com.example.sunflix.data.DeepLink.tab = Tab.Search.name }
                     )
                     Tab.Search -> SearchScreen(client, open, onBack = null)
@@ -271,6 +274,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     onSceneSearch = { item -> push(Screen.Scene(item.id)) },
                     onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) },
                     onQuiz = { item -> push(Screen.Quiz(item.id)) },
+                    onBingo = { item -> push(Screen.Bingo(item.id)) },
                     onImages = { item, type -> push(Screen.Images(item.id, type)) }
                 )
                 is Screen.Ai -> AiScreen(client, open, initialQuery = screen.query, onBack = pop)
@@ -281,6 +285,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 Screen.Doctor -> com.example.sunflix.ui.DoctorScreen(client, open, onBack = pop)
                 Screen.Layout -> com.example.sunflix.ui.LayoutScreen(client, onBack = pop)
                 is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
+                is Screen.Bingo -> com.example.sunflix.ui.BingoScreen(client, screen.id, onBack = pop)
+                Screen.League -> com.example.sunflix.ui.LeagueScreen(onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
                 Screen.Wrapped -> com.example.sunflix.ui.WrappedScreen(client, onBack = pop)
                 Screen.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) }, onBack = pop)

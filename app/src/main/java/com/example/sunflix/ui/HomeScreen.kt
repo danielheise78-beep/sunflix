@@ -29,6 +29,7 @@ fun HomeScreen(
     profileName: String = "",
     onVoice: (() -> Unit)? = null,
     onFavorites: (() -> Unit)? = null,
+    onLeague: (() -> Unit)? = null,
     onAchievements: (() -> Unit)? = null,
     onWrapped: (() -> Unit)? = null,
 ) {
@@ -47,6 +48,8 @@ fun HomeScreen(
             androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
         // Favoriten: Stern links neben dem Benutzernamen
         if (onFavorites != null) TextButton(onClick = onFavorites) { Text("⭐") }
+        // 🏆 Familien-Liga (mit Sunflix-Server)
+        if (onLeague != null && com.example.sunflix.data.League.available) TextButton(onClick = onLeague) { Text("🏆") }
         if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
             Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
         }

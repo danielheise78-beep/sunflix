@@ -125,7 +125,11 @@ object Playback {
             )
         }
         if (externalSubs.isNotEmpty()) intent.putStringArrayListExtra(EXTRA_EXTERNAL_SUBS, externalSubs)
-        context.startActivity(intent.withSubtitles(context, item.id))
+        val player = intent.withSubtitles(context, item.id)
+        // 🍿 Kino-Vorfilm vor Filmen (nicht beim Fortsetzen)
+        if (item.type == "Movie" && startMs < 60_000 && com.example.sunflix.data.Settings(context).cinemaIntro)
+            context.startActivity(CinemaIntroActivity.intent(context, player, item.name, item.year))
+        else context.startActivity(player)
     }
 
     /** Heruntergeladenen Titel abspielen (ISO mit Disc-Menü über VLC). */

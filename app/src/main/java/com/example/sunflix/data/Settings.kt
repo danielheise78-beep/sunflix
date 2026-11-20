@@ -79,6 +79,11 @@ class Settings(context: Context) {
         get() = prefs.getString("seerrCookieUser", "") ?: ""
         set(v) = prefs.edit { putString("seerrCookieUser", v) }
 
+    /** 🍿 Kino-Vorfilm (Vorhang, Gong, Ansage) vor Filmen */
+    var cinemaIntro: Boolean
+        get() = prefs.getBoolean("cinemaIntro", true)
+        set(v) = prefs.edit { putBoolean("cinemaIntro", v) }
+
     /** Adresse des Sunflix-Servers (Docker). Leer = automatisch unter <Emby-Adresse>/sunflix suchen. */
     var sunflixServer: String
         get() = prefs.getString("sunflixServer", "") ?: ""

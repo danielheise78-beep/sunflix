@@ -24,6 +24,9 @@ with _lock:
         CREATE TABLE IF NOT EXISTS requests (
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, user TEXT, service TEXT,
             method TEXT, path TEXT, title TEXT, status INTEGER);
+        CREATE TABLE IF NOT EXISTS league (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, user TEXT, user_id TEXT, kind TEXT, points INTEGER, detail TEXT);
+        CREATE INDEX IF NOT EXISTS league_ts ON league(ts);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user TEXT, user_id TEXT, expires REAL);
         CREATE INDEX IF NOT EXISTS ai_usage_ts ON ai_usage(ts);
         CREATE INDEX IF NOT EXISTS requests_ts ON requests(ts);

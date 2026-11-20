@@ -299,6 +299,7 @@ async def info(request: Request):
         "SongId": bool(db.get("audd_key")),
         "YouTube": bool(db.get("youtube_key")) and _yt_allowed(u), "YouTubeChannels": _channels(),
         "ChristmasServer": db.get("xmas_enabled") == "1",
+        "League": True,
     }
 
 
@@ -408,6 +409,76 @@ async def youtube(request: Request):
         return {"Status": r.status_code, "Body": r.text}
     except Exception as e:
         return {"Status": 502, "Body": f"YouTube nicht erreichbar: {e}"}
+
+
+# ---------- 🏆 Familien-Liga ----------
+
+LEAGUE_POINTS = {"movie": 10, "episode": 3, "bingo": 20}  # Quiz: 5 je richtige Antwort (max. 10 Fragen)
+LEAGUE_LABEL = {"movie": "🎬 Filme", "episode": "📺 Folgen", "quiz": "❓ Quiz", "bingo": "🎯 Bingo"}
+
+
+def _month_bounds(offset: int = 0) -> tuple[float, float, str]:
+    t = time.localtime()
+    y, m = t.tm_year, t.tm_mon - offset
+    while m <= 0:
+        m += 12
+        y -= 1
+    start = time.mktime((y, m, 1, 0, 0, 0, 0, 0, -1))
+    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+    end = time.mktime((ny, nm, 1, 0, 0, 0, 0, 0, -1))
+    names = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+    return start, end, f"{names[m - 1]} {y}"
+
+
+def _ranking(offset: int = 0) -> dict:
+    start, end, name = _month_bounds(offset)
+    rows = db.query("SELECT user, kind, SUM(points) AS p, COUNT(*) AS n FROM league WHERE ts>=? AND ts<? GROUP BY user, kind",
+                    (start, end))
+    users: dict[str, dict] = {}
+    for r in rows:
+        u = users.setdefault(r["user"], {"User": r["user"], "Points": 0, "Parts": []})
+        u["Points"] += r["p"] or 0
+        u["Parts"].append({"Label": LEAGUE_LABEL.get(r["kind"], r["kind"]), "Points": r["p"] or 0, "Count": r["n"]})
+    ranking = sorted(users.values(), key=lambda x: -x["Points"])
+    return {"Month": name, "Ranking": ranking}
+
+
+@app.get("/Sunflix/League")
+async def league_get(request: Request):
+    await app_user(request)
+    now, last = _ranking(0), _ranking(1)
+    champ = last["Ranking"][0] if last["Ranking"] else None
+    return {"Month": now["Month"], "Ranking": now["Ranking"],
+            "LastMonth": last["Month"], "Champion": champ}
+
+
+@app.post("/Sunflix/League")
+async def league_post(request: Request):
+    u = await app_user(request)
+    body = await request.json()
+    kind = (body.get("Kind") or "").lower()
+    detail = str(body.get("Detail") or "")[:120]
+    if kind == "quiz":
+        points = max(0, min(int(body.get("Correct") or 0), 10)) * 5
+    elif kind in LEAGUE_POINTS:
+        points = LEAGUE_POINTS[kind]
+    else:
+        return {"Ok": False, "Points": 0}
+    start, _, _ = _month_bounds(0)
+    # Jeder Film / jede Folge / jedes Quiz / Bingo zählt pro Monat nur einmal
+    if detail and db.query("SELECT 1 FROM league WHERE user_id=? AND kind=? AND detail=? AND ts>=?", (u["id"], kind, detail, start)):
+        return {"Ok": True, "Points": 0, "Duplicate": True}
+    if points > 0:
+        db.execute("INSERT INTO league(ts,user,user_id,kind,points,detail) VALUES(?,?,?,?,?,?)",
+                   (time.time(), u["name"], u["id"], kind, points, detail))
+        log.info("Liga: %s +%d (%s)", u["name"], points, kind)
+    return {"Ok": True, "Points": points}
+
+
+@app.get("/api/admin/league")
+async def league_admin(request: Request):
+    web_user(request)
+    return {"now": _ranking(0), "last": _ranking(1)}
 
 
 @app.get("/health")

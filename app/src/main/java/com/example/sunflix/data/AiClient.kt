@@ -271,6 +271,35 @@ class AiClient(private val apiKey: String, private val model: String, private va
     }
 
     /** Film-Quiz: 5 Fragen zur Handlung, erzeugt aus den Untertiteln. */
+    /** 🎯 Film-Bingo: 30 kurze Ereignisse, die im Film vorkommen könnten – ohne Spoiler. */
+    suspend fun bingo(title: String, info: String): List<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
+        val system = """
+            Du erstellst Felder für ein lustiges Film-Bingo, das eine Familie beim gemeinsamen Schauen spielt.
+            Erstelle genau 30 kurze Ereignisse (höchstens 6 Wörter), die in diesem Film bzw. dieser Folge passieren können:
+            typische Momente des Genres, Running Gags, Eigenheiten der Figuren, Dinge im Bild, typische Sätze.
+            Mische sichere und seltenere Ereignisse. KEINE Spoiler (kein Ende, keine Wendungen, keine Tode).
+            Deutsch, locker und witzig. Antworte NUR mit JSON: {"felder": ["…", "…"]}
+        """.trimIndent()
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.9)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n$info"))
+            )
+        var last: Exception? = null
+        repeat(2) {
+            try {
+                val arr = extractJson(post(body)).optJSONArray("felder") ?: JSONArray()
+                val list = (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.distinct()
+                if (list.size >= 24) return@withContext list
+            } catch (e: Exception) { last = e }
+        }
+        throw EmbyException("Die KI hat keine Bingo-Karte geliefert – bitte nochmal versuchen" + (last?.message?.let { " ($it)" } ?: ""))
+    }
+
     suspend fun quiz(title: String, transcript: String, difficulty: String): List<QuizQuestion> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
         val system = """

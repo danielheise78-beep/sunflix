@@ -98,7 +98,13 @@ async function overview(main) {
       <div class="card"><h2>🤖 KI diesen Monat</h2><div id="cost" class="stat">…</div><div id="meter"></div></div>
       <div class="card"><h2>🎄 Weihnachtsfilme</h2><div id="xmas" class="hint">…</div></div>
       <div class="card"><h2>🎬 Letzte Anfragen</h2><div id="last" class="hint">…</div></div>
+      <div class="card"><h2>🏆 Familien-Liga</h2><div id="league" class="hint">…</div></div>
     </div>`;
+  api('api/admin/league').then(l => {
+    const medal = ['🥇', '🥈', '🥉'];
+    $('#league').innerHTML = `<b style="color:var(--text)">${esc(l.now.Month)}</b><br>` + (l.now.Ranking.map((r, i) => `${medal[i] || (i + 1) + '.'} ${esc(r.User)} – ${r.Points} Punkte`).join('<br>') || 'Noch keine Punkte')
+      + (l.last.Ranking[0] ? `<br><br>👑 Filmkönig ${esc(l.last.Month)}: <b style="color:var(--sun)">${esc(l.last.Ranking[0].User)}</b>` : '');
+  });
   api('api/admin/status').then(list => {
     $('#tiles').innerHTML = list.map(s => `<div class="card tile"><div class="dot ${s.ok === true ? 'ok' : s.ok === false ? 'err' : ''}"></div>
       <div><b>${esc(s.name)}</b><span>${esc(s.msg)}</span></div></div>`).join('');
