@@ -286,7 +286,13 @@ class VlcPlayerActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_LEFT -> { if (discMode) navigate(MediaPlayer.Navigate.Left) else seekBy(-10_000); true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { if (discMode) navigate(MediaPlayer.Navigate.Right) else seekBy(30_000); true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (discMode) navigate(MediaPlayer.Navigate.Activate) else togglePause(); true
+                    val ok = com.example.sunflix.ui.PlayerOk.action
+                    when {
+                        discMode -> navigate(MediaPlayer.Navigate.Activate)
+                        ok != null -> ok()   // Intro überspringen / Nächste Folge
+                        else -> togglePause()
+                    }
+                    true
                 }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_GUIDE -> { if (discMode) openDiscMenu(); discMode }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { togglePause(); true }

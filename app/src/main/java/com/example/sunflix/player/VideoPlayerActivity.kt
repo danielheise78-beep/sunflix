@@ -309,6 +309,8 @@ class VideoPlayerActivity : ComponentActivity() {
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { remoteSeek(exo, 30_000); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
                 android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    // „Intro überspringen“ / „Nächste Folge“ eingeblendet? Dann löst OK den Knopf aus
+                    com.example.sunflix.ui.PlayerOk.action?.let { it(); return true }
                     if (exo.isPlaying) { exo.pause(); pv.showController() } else exo.play()
                     return true
                 }

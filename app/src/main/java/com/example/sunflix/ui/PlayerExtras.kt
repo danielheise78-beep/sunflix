@@ -96,10 +96,20 @@ fun PlayerExtras(
         if (showNext && countdown == 0 && nextEp != null) onPlayNext(nextEp)
     }
 
+    // Fernbedienung: OK löst den eingeblendeten Knopf aus (statt Pause)
+    val okAction: (() -> Unit)? = when {
+        showIntro && introEnd != null -> { { onSeek(introEnd) } }
+        showNext && nextEp != null -> { { onPlayNext(nextEp) } }
+        else -> null
+    }
+    androidx.compose.runtime.SideEffect { PlayerOk.action = okAction }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { PlayerOk.action = null } }
+
     Column(horizontalAlignment = Alignment.End) {
         if (showIntro && introEnd != null) {
             Button(onClick = { onSeek(introEnd) }) {
-                Text(if (m?.learned == true) "⏭ Intro überspringen (gelernt)" else "⏭ Intro überspringen", fontWeight = FontWeight.Bold)
+                Text((if (m?.learned == true) "⏭ Intro überspringen (gelernt)" else "⏭ Intro überspringen") +
+                    if (isTvDevice()) "  · OK" else "", fontWeight = FontWeight.Bold)
             }
         }
         if (showNext && nextEp != null) {
@@ -113,7 +123,7 @@ fun PlayerExtras(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { onPlayNext(nextEp) }) { Text("▶ Jetzt") }
+                Button(onClick = { onPlayNext(nextEp) }) { Text(if (isTvDevice()) "▶ Jetzt · OK" else "▶ Jetzt") }
                 TextButton(onClick = { dismissed = true }) { Text("✕", color = Color.White) }
             }
         }
@@ -209,4 +219,10 @@ fun SongButton(client: EmbyClient, itemId: String, positionMs: Long) {
 
 private fun open(context: android.content.Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+
+/** Was die OK-Taste der Fernbedienung im Player gerade auslösen soll (Intro überspringen / Nächste Folge). */
+object PlayerOk {
+    @Volatile var action: (() -> Unit)? = null
 }
