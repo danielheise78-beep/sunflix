@@ -59,10 +59,10 @@ android {
         // signiert mit demselben Schlüssel – Updates lassen sich weiter drüberinstallieren
         release {
             signingConfig = signingConfigs.getByName("debug")
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            // Kein R8-Verkleinern (hat Klassen entfernt → Absturz beim Start). Schnell ist die
+            // Release-Version trotzdem: nicht „debuggable“, dadurch volle ART-Optimierung.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     compileOptions {
