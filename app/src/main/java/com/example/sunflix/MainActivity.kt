@@ -140,4 +140,10 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enterFullscreen()
     }
+
+    override fun onStop() {
+        // Titelmusik stoppen, wenn die App in den Hintergrund geht
+        com.example.sunflix.data.Platform.playTheme(this, null)
+        super.onStop()
+    }
 }

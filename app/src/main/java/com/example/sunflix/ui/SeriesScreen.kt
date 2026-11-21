@@ -50,6 +50,16 @@ fun SeriesScreen(
     onEpisode: (EmbyItem) -> Unit,
     onPerson: (Person) -> Unit,
 ) {
+    // 🎵 Titelmusik der Serie, solange die Serienseite offen ist
+    val themeCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(seriesId) {
+        if (com.example.sunflix.data.Settings(themeCtx).themeMusic)
+            client.themeSongUrl(seriesId)?.let { com.example.sunflix.data.Platform.playTheme(themeCtx, it) }
+    }
+    androidx.compose.runtime.DisposableEffect(seriesId) {
+        onDispose { com.example.sunflix.data.Platform.playTheme(themeCtx, null) }
+    }
+
     val resume = rememberResumeCounter()
     val series by rememberLoad(seriesId) { client.itemWithPeople(seriesId) }
     val episodes by rememberLoad(seriesId, resume) { client.episodes(seriesId) }

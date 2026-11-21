@@ -8,4 +8,7 @@ object Platform {
 
     fun exitApp(context: android.content.Context) {}
     const val backExits = false
+
+    /** Titelmusik: unter Windows (noch) nicht. */
+    fun playTheme(context: android.content.Context, url: String?) {}
 }

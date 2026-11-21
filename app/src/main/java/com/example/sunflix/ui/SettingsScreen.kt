@@ -187,6 +187,10 @@ fun SettingsScreen(
 
             }
             if (section == "look") {
+                Card("🏅 Abzeichen") {
+                    var hint by remember { mutableStateOf(settings.badgeHint) }
+                    Choice("Hinweis auf neue Abzeichen oben auf der Startseite", hint) { hint = !hint; settings.badgeHint = hint }
+                }
                 Card("🖼 Cover-Gestaltung") {
                     val ca = CoverArt
                     Text("Hüllen-Look, TV-Rahmen für Folgen und Plaketten (Auflösung, HDR, Ton) auf den Covern – wie das Emby-Plugin CoverArt, direkt in der App.",
@@ -291,6 +295,12 @@ fun SettingsScreen(
                     Choice("Immer VLC-Engine", player == "vlc") {
                         player = "vlc"; settings.player = "vlc"
                     }
+                }
+                if (!com.example.sunflix.data.Platform.isDesktop) Card("🎵 Titelmusik") {
+                    var theme by remember { mutableStateOf(settings.themeMusic) }
+                    Text("Spielt leise die Titelmusik, solange eine Serienseite offen ist (wenn der Server eine hat).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Choice("Titelmusik bei Serien abspielen", theme) { theme = !theme; settings.themeMusic = theme }
                 }
                 if (!com.example.sunflix.data.Platform.isDesktop) Card("🍿 Kino-Vorfilm") {
                     var cinema by remember { mutableStateOf(settings.cinemaIntro) }

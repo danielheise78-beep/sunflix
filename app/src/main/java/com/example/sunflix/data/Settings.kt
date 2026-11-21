@@ -79,6 +79,16 @@ class Settings(context: Context) {
         get() = prefs.getString("seerrCookieUser", "") ?: ""
         set(v) = prefs.edit { putString("seerrCookieUser", v) }
 
+    /** Hinweis „Neues Abzeichen“ oben auf der Startseite */
+    var badgeHint: Boolean
+        get() = prefs.getBoolean("badgeHint", false)
+        set(v) = prefs.edit { putBoolean("badgeHint", v) }
+
+    /** 🎵 Titelmusik abspielen, wenn eine Serie geöffnet wird */
+    var themeMusic: Boolean
+        get() = prefs.getBoolean("themeMusic", true)
+        set(v) = prefs.edit { putBoolean("themeMusic", v) }
+
     /** 🍿 Kino-Vorfilm (Vorhang, Gong, Ansage) vor Filmen */
     var cinemaIntro: Boolean
         get() = prefs.getBoolean("cinemaIntro", true)

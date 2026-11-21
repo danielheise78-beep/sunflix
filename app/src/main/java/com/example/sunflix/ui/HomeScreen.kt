@@ -86,7 +86,9 @@ fun HomeScreen(
                     LoadView(libs) { }
                 }
                 is Load.Ok -> {
-                    onAchievements?.let { com.example.sunflix.ui.NewBadgeHint(client, it) }
+                    // Abzeichen-Hinweis nur, wenn in den Einstellungen eingeschaltet
+                    if (com.example.sunflix.data.Settings(androidx.compose.ui.platform.LocalContext.current).badgeHint)
+                        onAchievements?.let { com.example.sunflix.ui.NewBadgeHint(client, it) }
                     onWrapped?.let { WrappedTeaser(it) }
                     // Reihenfolge und Sichtbarkeit aus „Layout & Skalierung“
                     val entries = layout.merge(layout.home, layout.homeIds(libs.value)).filter { it.visible }

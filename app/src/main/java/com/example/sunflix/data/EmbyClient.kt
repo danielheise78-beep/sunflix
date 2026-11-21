@@ -86,6 +86,13 @@ class EmbyClient(
         )
     }
 
+    /** 🎵 Titelmusik einer Serie/eines Films (falls auf dem Server vorhanden) als Stream-Adresse. */
+    suspend fun themeSongUrl(id: String): String? = runCatching {
+        val arr = JSONObject(call("GET", "/Items/$id/ThemeSongs?UserId=$userId&InheritFromParent=true")).optJSONArray("Items")
+        val songId = arr?.optJSONObject(0)?.optString("Id")?.ifBlank { null } ?: return null
+        "$api/Audio/$songId/stream?static=true&api_key=$token"
+    }.getOrNull()
+
     /** Aufruf des Sunflix-Plugins auf dem Server (GET ohne Body, sonst POST). */
     suspend fun plugin(path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, base: String? = null): String =
         withContext(Dispatchers.IO) { pluginBlocking(path, body, timeoutMs, base) }
