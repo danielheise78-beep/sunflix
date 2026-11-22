@@ -66,11 +66,16 @@ fun PlayerExtras(
     duration: () -> Long,
     onSeek: (Long) -> Unit,
     onPlayNext: (EmbyItem) -> Unit,
+    /** Film: Abspann erreicht → Wiedergabe beenden */
+    onFinish: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val client = remember { SessionStore(context).client() } ?: return
     val item by rememberLoad(itemId) { client.item(itemId) }
-    val episode = item.valueOrNull?.takeIf { it.type == "Episode" } ?: return
+    val loaded = item.valueOrNull ?: return
+    // Filme: nur der Abspann-Knopf (Marker z. B. vom Emby-Plugin EmbyCredits)
+    if (loaded.type == "Movie") { MovieCredits(context, client, loaded, position, onFinish); return }
+    val episode = loaded.takeIf { it.type == "Episode" } ?: return
     val markers by rememberLoad(itemId) { IntroSkip.markers(context, client, episode) }
     val next by rememberLoad(itemId) { IntroSkip.nextEpisode(client, episode) }
 
@@ -127,6 +132,29 @@ fun PlayerExtras(
                 TextButton(onClick = { dismissed = true }) { Text("✕", color = Color.White) }
             }
         }
+    }
+}
+
+/** Film: Ab dem Abspann-Marker „⏭ Abspann – Beenden“ (OK auf der Fernbedienung). */
+@Composable
+private fun MovieCredits(context: android.content.Context, client: EmbyClient, movie: EmbyItem, position: () -> Long, onFinish: (() -> Unit)?) {
+    if (onFinish == null) return
+    val markers by rememberLoad(movie.id) { IntroSkip.markers(context, client, movie) }
+    val creditsAt = markers.valueOrNull?.creditsStartMs ?: return
+    var pos by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) { pos = position(); delay(500) } }
+    var dismissed by remember { mutableStateOf(false) }
+    val show = pos >= creditsAt && !dismissed
+    androidx.compose.runtime.SideEffect { PlayerOk.action = if (show) onFinish else null }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { PlayerOk.action = null } }
+    if (show) Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xDD000000)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Abspann", color = SunYellow, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = onFinish) { Text(if (isTvDevice()) "⏹ Beenden · OK" else "⏹ Beenden") }
+        TextButton(onClick = { dismissed = true }) { Text("Weiterschauen", color = Color.White) }
     }
 }
 

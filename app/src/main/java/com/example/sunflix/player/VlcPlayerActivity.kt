@@ -387,6 +387,7 @@ class VlcPlayerActivity : ComponentActivity() {
                         position = { player.time },
                         duration = { player.length.coerceAtLeast(0) },
                         onSeek = { player.setTime(it) },
+                        onFinish = { finish() },
                         onPlayNext = { next ->
                             com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.let {
                                 Playback.play(this@VlcPlayerActivity, it, next)

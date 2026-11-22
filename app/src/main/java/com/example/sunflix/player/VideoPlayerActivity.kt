@@ -257,6 +257,7 @@ class VideoPlayerActivity : ComponentActivity() {
                                 position = { exo.currentPosition },
                                 duration = { exo.duration.coerceAtLeast(0) },
                                 onSeek = { exo.seekTo(it) },
+                                onFinish = { finish() },
                                 onPlayNext = { next ->
                                     com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
                                         Playback.play(this@VideoPlayerActivity, it, next)
