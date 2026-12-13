@@ -64,7 +64,6 @@ import com.example.sunflix.ui.theme.SkinState
 
 /** Bildschirme innerhalb eines Reiters. */
 sealed interface Screen {
-    data object Wrapped : Screen
     data object Favorites : Screen
     data object League : Screen
     data object Quality : Screen
@@ -250,7 +249,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     Tab.Home -> HomeScreen(
                         client, open, onSwitchProfile = onSwitchProfile, profileName = store.userName,
                         onAchievements = { push(Screen.Achievements) },
-                        onWrapped = { push(Screen.Wrapped) },
                         onFavorites = { push(Screen.Favorites) },
                         onLeague = { push(Screen.League) },
                         onVoice = { com.example.sunflix.data.DeepLink.voice = true; com.example.sunflix.data.DeepLink.tab = Tab.Search.name }
@@ -272,7 +270,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                             push(
                                 when (tool) {
                                     "collections" -> Screen.Collections
-                                    "wrapped" -> Screen.Wrapped
                                     "cleanup" -> Screen.Cleanup
                                     "quality" -> Screen.Quality
                                     else -> Screen.ServerTools
@@ -310,7 +307,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 Screen.League -> com.example.sunflix.ui.LeagueScreen(onBack = pop)
                 Screen.Quality -> com.example.sunflix.ui.QualityScreen(onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)
-                Screen.Wrapped -> com.example.sunflix.ui.WrappedScreen(client, onBack = pop)
                 Screen.Favorites -> com.example.sunflix.ui.FavoritesScreen(client, onOpen = open, onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) }, onBack = pop)
                 Screen.Users -> com.example.sunflix.ui.UserAdminScreen(client, onBack = pop)
                 is Screen.Images -> com.example.sunflix.ui.ImagePickerScreen(client, screen.id, screen.type, onBack = pop)

@@ -154,7 +154,6 @@ fun SettingsScreen(
             if (section == "tools") {
                 Card("🧰 Werkzeuge") {
                     val toolBtn = Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(20.dp))
-                    OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = toolBtn) { Text("🎁 Dein Jahr in Sunflix") }
                     OutlinedButton(onClick = onAchievements, modifier = toolBtn) { Text("🏅 Erfolge & Abzeichen") }
                     if (isAdmin) {
                     OutlinedButton(onClick = onServerStatus, modifier = toolBtn) { Text("📡 Server-Status") }
