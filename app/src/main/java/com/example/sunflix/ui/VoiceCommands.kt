@@ -41,9 +41,17 @@ suspend fun runVoiceCommand(
     onStatus: (String) -> Unit = {},
 ): VoiceResult {
     val settings = Settings(context)
+    val ai = AiClient.from(settings)
+    AiClient.detectEpisodeTheme(spoken)?.let { theme ->
+        onStatus("Durchsuche alle Serien nach ${theme.pluralLabel} …")
+        val eps = com.example.sunflix.data.EpisodeCache.get(client)
+        val candidates = AiClient.filterThemeEpisodes(eps, theme)
+        val res = ai.recommendEpisodes(spoken, theme, candidates)
+        return if (res.items.isNotEmpty()) VoiceResult.Results(theme.pluralLabel, res.items)
+        else VoiceResult.Search(spoken)
+    }
     if (settings.aiKey.isBlank()) return VoiceResult.Search(spoken)
     val catalog = CatalogCache.get(client)
-    val ai = AiClient.from(settings)
     val intent = ai.voiceQuery(spoken, catalog, client.genres())
     val item = intent.index?.let { catalog.getOrNull(it) }
     return when (intent.action) {

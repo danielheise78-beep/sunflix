@@ -59,12 +59,13 @@ private val SCENE_EXAMPLES = listOf(
 )
 
 private val EXAMPLES = listOf(
+    "Weihnachtsfolge",
+    "Halloweenfolge",
     "Was Gruseliges unter 90 Minuten",
     "Lustiger Film für einen gemütlichen Sonntag",
     "Spannende Serie zum Durchschauen",
     "Klassiker aus den 80ern",
     "Etwas für einen Filmabend mit Kindern",
-    "Ein Film, der zum Nachdenken anregt",
 )
 
 @Composable
@@ -104,10 +105,20 @@ fun AiScreen(
                     sceneResults = SceneFinder(client, ai).everywhere(q) { status = it }
                     com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.SCENE_FOUND)
                 } else {
-                    status = "Lese deine Mediathek …"
-                    val catalog = CatalogCache.get(client)
-                    status = "KI sucht passende Titel aus ${catalog.size} Filmen und Serien …"
-                    result = ai.recommend(q, catalog)
+                    val theme = AiClient.detectEpisodeTheme(q)
+                    if (theme != null) {
+                        status = "Durchsuche alle Serien nach ${theme.pluralLabel} …"
+                        val allEps = com.example.sunflix.data.EpisodeCache.get(client)
+                        val candidates = AiClient.filterThemeEpisodes(allEps, theme)
+                        status = if (candidates.isEmpty()) "Keine passenden Folgen gefunden"
+                        else "Prüfe ${candidates.size} Folgen aus allen Serien …"
+                        result = ai.recommendEpisodes(q, theme, candidates)
+                    } else {
+                        status = "Lese deine Mediathek …"
+                        val catalog = CatalogCache.get(client)
+                        status = "KI sucht passende Titel aus ${catalog.size} Filmen und Serien …"
+                        result = ai.recommend(q, catalog)
+                    }
                     com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.AI_ASK)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

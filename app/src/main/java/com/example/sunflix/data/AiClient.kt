@@ -34,6 +34,12 @@ data class VoiceIntent(
 
 data class SceneHit(val positionMs: Long, val description: String, val confident: Boolean)
 
+/** Thema für spezielle Serienfolgen-Suchen in der KI-Suche. */
+enum class EpisodeTheme(val label: String, val pluralLabel: String) {
+    Christmas("Weihnachtsfolge", "Weihnachtsfolgen"),
+    Halloween("Halloweenfolge", "Halloweenfolgen"),
+}
+
 /** Ergebnis der KI: kurze Antwort + empfohlene Titel aus der eigenen Mediathek. */
 data class AiResult(val answer: String, val items: List<EmbyItem>)
 
@@ -51,6 +57,58 @@ class AiClient(private val apiKey: String, private val model: String, private va
         fun from(settings: Settings) =
             if (ServerPlugin.aiReady) AiClient("server", ServerPlugin.info?.aiModel ?: "", "server")
             else AiClient(settings.aiKey, settings.aiActiveModel, settings.aiProvider)
+
+        private val EPISODE_HINT_WORDS = listOf("folge", "episode", "serien", "serie", "special")
+        private val MOVIE_HINT_WORDS = listOf("film", "movie", "kino")
+
+        private val CHRISTMAS_STRONG = listOf(
+            "weihnacht", "christmas", "xmas", "x-mas", "heiligabend", "nikolaus", "christkind",
+            "bescherung", "santa", "advent", "tannenbaum", "christbaum", "frohes fest", "merry",
+        )
+        private val CHRISTMAS_SOFT = listOf(
+            "winterfest", "mistelzweig", "mistletoe", "noel", "grinch", "scrooge", "rentier",
+            "rudolph", "wunschzettel", "krippe",
+        )
+        private val HALLOWEEN_STRONG = listOf(
+            "halloween", "treehouse of horror", "süßes oder saures", "trick or treat",
+            "all hallows", "kostümparty", "kostümfest",
+        )
+        private val HALLOWEEN_SOFT = listOf(
+            "kürbis", "pumpkin", "spuk", "geisterstunde", "vampir", "werwolf", "zombie",
+            "gespenst", "hexe", "gruselhaus", "horrorhaus", "monsterparty",
+        )
+
+        /** Erkennt Anfragen nach Weihnachts- oder Halloweenfolgen über alle Serien hinweg. */
+        fun detectEpisodeTheme(query: String): EpisodeTheme? {
+            val q = query.lowercase().trim()
+            val asksEpisode = EPISODE_HINT_WORDS.any { it in q }
+            val asksMovie = MOVIE_HINT_WORDS.any { it in q }
+            if (!asksEpisode && asksMovie) return null
+            val hasXmas = listOf("weihnacht", "christmas", "xmas", "x-mas", "heiligabend", "advent", "nikolaus").any { it in q }
+            val hasHalloween = listOf("halloween", "gruselfolge", "spukfolge", "treehouse of horror").any { it in q }
+            return when {
+                hasXmas && (asksEpisode || !asksMovie && (q == "weihnacht" || q == "weihnachten" || q == "christmas" || q == "xmas")) ->
+                    EpisodeTheme.Christmas
+                hasHalloween && (asksEpisode || !asksMovie) ->
+                    EpisodeTheme.Halloween
+                else -> null
+            }
+        }
+
+        /** Filtert aus allen Serienfolgen die passenden Kandidaten (starke Treffer zuerst, bis max. 140). */
+        fun filterThemeEpisodes(episodes: List<EmbyItem>, theme: EpisodeTheme, strongOnly: Boolean = false): List<EmbyItem> {
+            val strongKeys = if (theme == EpisodeTheme.Christmas) CHRISTMAS_STRONG else HALLOWEEN_STRONG
+            val softKeys = if (theme == EpisodeTheme.Christmas) CHRISTMAS_SOFT else HALLOWEEN_SOFT
+            val strong = ArrayList<EmbyItem>()
+            val soft = ArrayList<EmbyItem>()
+            for (ep in episodes) {
+                val haystack = "${ep.name} ${ep.overview.orEmpty()}".lowercase()
+                if (strongKeys.any { it in haystack }) strong += ep
+                else if (!strongOnly && softKeys.any { it in haystack }) soft += ep
+            }
+            if (strongOnly) return strong
+            return (strong + soft).take(140)
+        }
 
         private val SYSTEM_PROMPT = """
             Du bist der Filmberater der Mediathek-App „Sunflix“.
@@ -87,6 +145,60 @@ class AiClient(private val apiKey: String, private val model: String, private va
             .distinct()
             .map { catalog[it] }
         AiResult(json.optString("antwort", "").ifBlank { "Hier sind meine Vorschläge:" }, items)
+    }
+
+    /** Wählt und sortiert aus den gefundenen Serienfolgen echte Themen-Folgen (z. B. Weihnachts-/Halloweenfolgen). */
+    suspend fun recommendEpisodes(
+        query: String,
+        theme: EpisodeTheme,
+        candidates: List<EmbyItem>,
+    ): AiResult = withContext(Dispatchers.IO) {
+        if (candidates.isEmpty()) {
+            return@withContext AiResult("In deinen Serien wurden keine ${theme.pluralLabel} gefunden.", emptyList())
+        }
+        val strongFallback = filterThemeEpisodes(candidates, theme, strongOnly = true).ifEmpty { candidates.take(40) }
+        if (apiKey.isBlank()) {
+            return@withContext AiResult(
+                "${strongFallback.size} ${theme.pluralLabel} über alle Serien gefunden:",
+                strongFallback
+            )
+        }
+        val listing = candidates.mapIndexed { i, ep ->
+            val tag = if (ep.parentIndexNumber != null && ep.indexNumber != null) "S${ep.parentIndexNumber}E${ep.indexNumber}" else ""
+            val desc = ep.overview?.replace('\n', ' ')?.take(140)?.trim().orEmpty()
+            "$i|${ep.seriesName ?: "Serie"}|$tag|${ep.name}|$desc"
+        }.joinToString("\n")
+        val system = """
+            Du bist der Serien-Berater der Mediathek-App „Sunflix“.
+            Der Nutzer sucht alle ${theme.pluralLabel} aus allen seinen Serien.
+            Format pro Zeile: Nr|Serie|StaffelEpisode|Folgentitel|Kurzbeschreibung
+            Wähle aus der Liste ALLE Episoden aus, die wirklich eine passende ${theme.label} sind (Titel oder Handlung passt zum Thema – keine Zufallsnennungen).
+            Sortiere die besten/typischsten Treffer zuerst. Maximal 60 Treffer.
+            Antworte NUR mit JSON, ohne weiteren Text:
+            {"antwort": "Kurze, freundliche Zusammenfassung auf Deutsch (z. B. wie viele Folgen aus welchen Serien gefunden wurden)", "nr": [Nummern]}
+        """.trimIndent()
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.2)
+            .put(
+                "messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", "KANDIDATEN:\n$listing\n\nANFRAGE: $query"))
+            )
+        val picked = runCatching {
+            val json = extractJson(post(body))
+            val numbers = json.optJSONArray("nr") ?: JSONArray()
+            val items = (0 until numbers.length())
+                .mapNotNull { numbers.optInt(it, -1).takeIf { n -> n in candidates.indices } }
+                .distinct()
+                .map { candidates[it] }
+            val answer = json.optString("antwort", "").ifBlank { "${items.size} ${theme.pluralLabel} gefunden:" }
+            if (items.isNotEmpty() || strongFallback.isEmpty()) AiResult(answer, items) else null
+        }.getOrNull()
+        picked ?: AiResult(
+            "${strongFallback.size} ${theme.pluralLabel} in deinen Serien gefunden:",
+            strongFallback
+        )
     }
 
     private fun describe(index: Int, item: EmbyItem): String = buildString {
@@ -785,6 +897,24 @@ object CatalogCache {
         val k = client.baseUrl + client.userId + KidsMode.active + KidsMode.maxAge + KidsMode.showUnrated
         if (k != key || System.currentTimeMillis() - loadedAt > 10 * 60_000 || items.isEmpty()) {
             items = client.catalog()
+            key = k
+            loadedAt = System.currentTimeMillis()
+        }
+        items
+    }
+}
+
+/** Alle Serienfolgen für Themen-Suchen (Weihnachts-/Halloweenfolgen), 10 Minuten zwischengespeichert. */
+object EpisodeCache {
+    private val mutex = Mutex()
+    private var key: String? = null
+    private var items: List<EmbyItem> = emptyList()
+    private var loadedAt = 0L
+
+    suspend fun get(client: EmbyClient): List<EmbyItem> = mutex.withLock {
+        val k = client.baseUrl + client.userId + KidsMode.active + KidsMode.maxAge + KidsMode.showUnrated
+        if (k != key || System.currentTimeMillis() - loadedAt > 10 * 60_000 || items.isEmpty()) {
+            items = client.allEpisodes()
             key = k
             loadedAt = System.currentTimeMillis()
         }

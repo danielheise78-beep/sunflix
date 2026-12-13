@@ -569,6 +569,31 @@ class EmbyClient(
             )
         )
 
+    /** Alle Serienfolgen des Benutzers (seitenweise geladen) – für KI-Folgensuchen wie Weihnachts-/Halloweenfolgen. */
+    suspend fun allEpisodes(): List<EmbyItem> {
+        val out = ArrayList<EmbyItem>()
+        var start = 0
+        val page = 1500
+        while (true) {
+            val raw = call(
+                "GET",
+                "/Users/$userId/Items?Recursive=true&IncludeItemTypes=Episode&SortBy=SeriesName,ParentIndexNumber,IndexNumber&SortOrder=Ascending" +
+                    "&StartIndex=$start&Limit=$page" +
+                    "&Fields=Overview,ProductionYear,CommunityRating,OfficialRating,PrimaryImageAspectRatio,PremiereDate" +
+                    "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
+            )
+            val trimmed = raw.trimStart()
+            val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("Items") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val item = EmbyItem.from(arr.getJSONObject(i))
+                if (KidsMode.allows(item)) out += item
+            }
+            if (arr.length() < page) break
+            start += page
+        }
+        return out
+    }
+
     suspend fun children(parentId: String): List<EmbyItem> =
         parseItems(
             call(
