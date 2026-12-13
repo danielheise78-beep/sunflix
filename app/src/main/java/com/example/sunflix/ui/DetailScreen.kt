@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
@@ -181,7 +182,8 @@ private fun DetailContent(
                 var expanded by remember { mutableStateOf(false) }
                 Text(
                     it,
-                    Modifier.padding(top = 10.dp).clickable { expanded = !expanded },
+                    Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp)).tvFocus(RoundedCornerShape(8.dp))
+                        .clickable { expanded = !expanded }.padding(4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis
@@ -193,10 +195,16 @@ private fun DetailContent(
             // Verwaltung (Administrator)
             var editing by remember { mutableStateOf(false) }
             if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { editing = true }) { Text("✏️ Bearbeiten", style = MaterialTheme.typography.labelMedium) }
+                TextButton(onClick = { editing = true }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
+                    Text("✏️ Bearbeiten", style = MaterialTheme.typography.labelMedium)
+                }
                 if (onImages != null) {
-                    TextButton(onClick = { onImages(item, "Primary") }) { Text("🖼 Cover", style = MaterialTheme.typography.labelMedium) }
-                    TextButton(onClick = { onImages(item, "Backdrop") }) { Text("🖼 Hintergrund", style = MaterialTheme.typography.labelMedium) }
+                    TextButton(onClick = { onImages(item, "Primary") }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
+                        Text("🖼 Cover", style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = { onImages(item, "Backdrop") }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
+                        Text("🖼 Hintergrund", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             if (editing) EditMetadataDialog(client, item.id) { saved ->
@@ -214,6 +222,8 @@ private fun DetailContent(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(NightSurface)
+                        .tvFocus(RoundedCornerShape(8.dp))
+                        .focusable()
                         .padding(12.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = SunYellow
@@ -222,7 +232,7 @@ private fun DetailContent(
         }
 
         // Besetzung – antippen zeigt, woher man die Person kennt
-        val cast = item.people.filter { it.type == "Actor" || it.type == "GuestStar" }
+        val cast = remember(item.people) { item.people.filter { it.type == "Actor" || it.type == "GuestStar" }.distinctBy { it.id } }
         if (cast.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             Text("Besetzung", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
@@ -232,8 +242,7 @@ private fun DetailContent(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (wide) 40.dp else 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(cast.size) { i ->
-                    val p = cast[i]
+                items(cast, key = { it.id }) { p ->
                     PersonChip(client, p) { onPerson?.invoke(p) }
                 }
             }

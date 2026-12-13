@@ -87,7 +87,7 @@ fun DoctorScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: () -> U
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "🩺 Mediathek-Doktor", onBack = onBack) {
-            if (result != null && !busy) TextButton(onClick = ::examine) { Text("Neu prüfen") }
+            if (result != null && !busy) TextButton(onClick = ::examine, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("Neu prüfen") }
         }
 
         if (result == null && !busy) {
@@ -98,7 +98,7 @@ fun DoctorScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: () -> U
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = ::examine) { Text("Untersuchung starten") }
+                Button(onClick = ::examine, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text("Untersuchung starten") }
             }
         }
         if (busy) {
@@ -128,6 +128,7 @@ fun DoctorScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: () -> U
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(NightSurface)
+                            .tvFocus(RoundedCornerShape(14.dp))
                             .clickable(enabled = d.findings.isNotEmpty()) { expanded[d.id] = !open }
                             .padding(14.dp)
                     ) {

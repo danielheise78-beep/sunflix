@@ -98,8 +98,9 @@ fun SettingsScreen(
             title = sections.firstOrNull { it.first == section }?.second ?: "Einstellungen",
             onBack = if (section != null) ({ section = null }) else null
         )
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).widthIn(max = 700.dp)
+            Modifier.fillMaxWidth().widthIn(max = 840.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         ) {
             if (com.example.sunflix.data.KidsMode.active) { KidsCard(settings); return@Column }
             if (section == "kids") KidsCard(settings)
@@ -118,7 +119,7 @@ fun SettingsScreen(
                     Choice("Automatisch nach Updates suchen", auto) {
                         auto = !auto; com.example.sunflix.data.Updater.setAutoCheck(context, auto)
                     }
-                    OutlinedButton(enabled = !checking, onClick = {
+                    OutlinedButton(enabled = !checking, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp)), onClick = {
                         checking = true; result = null
                         updateScope.launch {
                             result = try {
@@ -137,9 +138,9 @@ fun SettingsScreen(
             if (section == null) {
                 sections.forEach { (key, title, sub) ->
                     Row(
-                        Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .tvFocus(RoundedCornerShape(12.dp)).clickable { section = key }.padding(horizontal = 14.dp, vertical = 12.dp),
+                            .tvFocus(RoundedCornerShape(12.dp)).clickable { section = key }.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -152,17 +153,18 @@ fun SettingsScreen(
             }
             if (section == "tools") {
                 Card("🧰 Werkzeuge") {
-                    OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = Modifier.fillMaxWidth()) { Text("🎁 Dein Jahr in Sunflix") }
-                    OutlinedButton(onClick = onAchievements, modifier = Modifier.fillMaxWidth()) { Text("🏅 Erfolge & Abzeichen") }
+                    val toolBtn = Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(20.dp))
+                    OutlinedButton(onClick = { onAdminTool("wrapped") }, modifier = toolBtn) { Text("🎁 Dein Jahr in Sunflix") }
+                    OutlinedButton(onClick = onAchievements, modifier = toolBtn) { Text("🏅 Erfolge & Abzeichen") }
                     if (isAdmin) {
-                    OutlinedButton(onClick = onServerStatus, modifier = Modifier.fillMaxWidth()) { Text("📡 Server-Status") }
-                    OutlinedButton(onClick = onUsers, modifier = Modifier.fillMaxWidth()) { Text("👥 Benutzerverwaltung") }
-                    OutlinedButton(onClick = { onAdminTool("tools") }, modifier = Modifier.fillMaxWidth()) { Text("⚙️ Server-Werkzeuge") }
-                    OutlinedButton(onClick = { onAdminTool("collections") }, modifier = Modifier.fillMaxWidth()) { Text("🗂 KI-Sammlungen") }
-                    OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Aufräum-Vorschläge") }
-                    OutlinedButton(onClick = { onAdminTool("quality") }, modifier = Modifier.fillMaxWidth()) { Text("🩺 Qualitäts-Wächter (schlechte Kopien ersetzen)") }
-                    OutlinedButton(onClick = onGapFinder, modifier = Modifier.fillMaxWidth()) { Text("🧩 Lückenfinder für Filmreihen") }
-                    OutlinedButton(onClick = onDoctor, modifier = Modifier.fillMaxWidth()) { Text("🩺 Mediathek-Doktor") }
+                    OutlinedButton(onClick = onServerStatus, modifier = toolBtn) { Text("📡 Server-Status") }
+                    OutlinedButton(onClick = onUsers, modifier = toolBtn) { Text("👥 Benutzerverwaltung") }
+                    OutlinedButton(onClick = { onAdminTool("tools") }, modifier = toolBtn) { Text("⚙️ Server-Werkzeuge") }
+                    OutlinedButton(onClick = { onAdminTool("collections") }, modifier = toolBtn) { Text("🗂 KI-Sammlungen") }
+                    OutlinedButton(onClick = { onAdminTool("cleanup") }, modifier = toolBtn) { Text("🧹 Aufräum-Vorschläge") }
+                    OutlinedButton(onClick = { onAdminTool("quality") }, modifier = toolBtn) { Text("🩺 Qualitäts-Wächter (schlechte Kopien ersetzen)") }
+                    OutlinedButton(onClick = onGapFinder, modifier = toolBtn) { Text("🧩 Lückenfinder für Filmreihen") }
+                    OutlinedButton(onClick = onDoctor, modifier = toolBtn) { Text("🩺 Mediathek-Doktor") }
                     }
                 }
 
@@ -646,7 +648,8 @@ fun SettingsScreen(
                     Text("Sunflix ${com.example.sunflix.BuildConfig.VERSION_NAME}")
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(32.dp))
+        }
         }
     }
 }
@@ -670,10 +673,15 @@ private fun Card(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onSelect).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .tvFocus(RoundedCornerShape(10.dp))
+            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = onSelect)
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.widthIn(min = 8.dp))
         Text(label)
     }
 }

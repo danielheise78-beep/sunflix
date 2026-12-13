@@ -90,7 +90,7 @@ class EmbyClient(
     suspend fun themeSongUrl(id: String): String? = runCatching {
         val arr = JSONObject(call("GET", "/Items/$id/ThemeSongs?UserId=$userId&InheritFromParent=true")).optJSONArray("Items")
         val songId = arr?.optJSONObject(0)?.optString("Id")?.ifBlank { null } ?: return null
-        "$api/Audio/$songId/stream?static=true&api_key=$token"
+        "$api/Audio/$songId/stream?static=true" + (token?.let { "&$keyName=$it" } ?: "")
     }.getOrNull()
 
     /** Aufruf des Sunflix-Plugins auf dem Server (GET ohne Body, sonst POST). */
@@ -123,13 +123,16 @@ class EmbyClient(
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
             }
             val code = conn.responseCode
-            if (code !in 200..299) throw EmbyException(
-                when (code) {
-                    404 -> if (base != null) "Sunflix-Server nicht gefunden" else "Sunflix-Plugin ist auf dem Server nicht installiert"
-                    401, 403 -> "Dafür fehlen dir auf dem Server die Rechte"
-                    else -> "Sunflix-Plugin: Fehler ($code)"
-                }
-            )
+            if (code !in 200..299) {
+                runCatching { conn.errorStream?.close() }
+                throw EmbyException(
+                    when (code) {
+                        404 -> if (base != null) "Sunflix-Server nicht gefunden" else "Sunflix-Plugin ist auf dem Server nicht installiert"
+                        401, 403 -> "Dafür fehlen dir auf dem Server die Rechte"
+                        else -> "Sunflix-Plugin: Fehler ($code)"
+                    }
+                )
+            }
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
@@ -160,6 +163,7 @@ class EmbyClient(
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
+                    runCatching { conn.errorStream?.close() }
                     throw EmbyException(
                         when (code) {
                             401 -> "Anmeldung fehlgeschlagen – Benutzer oder Passwort falsch"
@@ -265,8 +269,11 @@ class EmbyClient(
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            val code = conn.responseCode
+            runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.close() }
             "„${item.name}“: Bild-Tag ${item.primaryTag ?: "fehlt"}, " +
-                "Antwort ${conn.responseCode} (${conn.contentType ?: "?"})\n$url"
+                "Antwort $code (${conn.contentType ?: "?"})\n$url"
         } catch (e: Exception) {
             "Fehler: ${e.message}\n$url"
         } finally {
@@ -612,7 +619,7 @@ class EmbyClient(
     fun directStreamUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
         "$api/Videos/${item.id}/stream${source?.container?.let { ".$it" } ?: ""}?Static=true" +
             (source?.let { "&MediaSourceId=${it.id}" } ?: "") +
-            "&DeviceId=$deviceId&$keyName=$token"
+            "&DeviceId=$deviceId" + (token?.let { "&$keyName=$it" } ?: "")
 
     /** Vom Server umgewandelt (HLS) – für DVD-/BD-Ordner und problematische Formate. */
     fun hlsUrl(
@@ -622,25 +629,26 @@ class EmbyClient(
         playSessionId: String = UUID.randomUUID().toString(),
     ): String =
         "$api/Videos/${item.id}/master.m3u8?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
-            "&VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
-            "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId&$keyName=$token"
+            "VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
+            "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId" + (token?.let { "&$keyName=$it" } ?: "")
 
     /** Kurzer Tonausschnitt als MP3 ab einer Position (für die Song-Erkennung). */
     fun audioSnippetUrl(itemId: String, startMs: Long): String =
         "$api/Videos/$itemId/stream.mp3?AudioCodec=mp3&AudioBitrate=128000&MaxAudioChannels=2" +
-            "&StartTimeTicks=${startMs * 10_000}&DeviceId=$deviceId&PlaySessionId=${UUID.randomUUID()}&$keyName=$token"
+            "&StartTimeTicks=${startMs * 10_000}&DeviceId=$deviceId&PlaySessionId=${UUID.randomUUID()}" +
+            (token?.let { "&$keyName=$it" } ?: "")
 
     /** Kleinere Download-Version: vom Server auf H.264 720p ~2 Mbit/s umgewandelt. */
     fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
         "$api/Videos/${item.id}/stream.mp4?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "VideoCodec=h264&AudioCodec=aac&VideoBitrate=2000000&AudioBitrate=128000&MaxAudioChannels=2" +
-            "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId&$keyName=$token"
+            "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId" + (token?.let { "&$keyName=$it" } ?: "")
 
     /**
      * Rohe ISO-Datei für die VLC-Engine (mit Menü).
      * Der Emby-Benutzer braucht dafür die Berechtigung „Medien herunterladen“.
      */
-    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download?$keyName=$token"
+    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download" + (token?.let { "?$keyName=$it" } ?: "")
 }
 
 /** Sortierungen wie in der Emby-App. defaultDescending = sinnvolle Standardrichtung. */

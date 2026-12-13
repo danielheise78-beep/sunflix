@@ -1,5 +1,9 @@
 package com.example.sunflix.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -35,80 +39,170 @@ data class WrappedStats(
 }
 
 object Wrapped {
-    private const val FIELDS = "Genres,People,ProductionYear,RunTimeTicks,SeriesPrimaryImageTag,Overview" +
-        "&EnableUserData=true&EnableImages=true&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1"
+    private const val PAGE_SIZE = 400
+    private const val MAX_ITEMS = 4000
+    // Ohne Overview & Backdrop – spart spürbar JSON-Größe und Speicher bei vielen Einträgen
+    private const val FIELDS = "Genres,People,ProductionYear,RunTimeTicks,SeriesPrimaryImageTag" +
+        "&EnableUserData=true&EnableImages=true&EnableImageTypes=Primary,Thumb&ImageTypeLimit=1"
+
+    private val cacheMutex = Mutex()
+    private val cache = HashMap<String, Pair<Long, WrappedStats>>()
 
     private fun parseDate(s: String?): java.time.ZonedDateTime? =
         s?.takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()) }.getOrNull() }
 
-    /** Alles Gesehene des Jahres (nach „zuletzt gesehen“). */
-    suspend fun watched(client: EmbyClient, year: Int): List<WatchedEntry> {
-        val json = JSONObject(
-            client.rawGet(
-                "/Users/${client.userId}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Filters=IsPlayed" +
-                    "&SortBy=DatePlayed&SortOrder=Descending&Limit=4000&Fields=$FIELDS"
+    /** Alles Gesehene des Jahres (paginiert nach „zuletzt gesehen“ mit frühem Abbruch ab Vorjahr). */
+    suspend fun watched(client: EmbyClient, year: Int): List<WatchedEntry> = withContext(Dispatchers.Default) {
+        val result = ArrayList<WatchedEntry>()
+        var startIndex = 0
+        var olderCount = 0
+        while (startIndex < MAX_ITEMS) {
+            val json = JSONObject(
+                client.rawGet(
+                    "/Users/${client.userId}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Filters=IsPlayed" +
+                        "&SortBy=DatePlayed&SortOrder=Descending&StartIndex=$startIndex&Limit=$PAGE_SIZE&Fields=$FIELDS"
+                )
             )
-        )
-        val arr = json.optJSONArray("Items") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            val ud = o.optJSONObject("UserData") ?: return@mapNotNull null
-            val at = parseDate(ud.optString("LastPlayedDate")) ?: return@mapNotNull null
-            if (at.year != year) return@mapNotNull null
-            WatchedEntry(EmbyItem.from(o), at, ud.optInt("PlayCount", 1).coerceAtLeast(1))
+            val arr = json.optJSONArray("Items") ?: break
+            val len = arr.length()
+            if (len == 0) break
+            var stop = false
+            for (i in 0 until len) {
+                val o = arr.getJSONObject(i)
+                val ud = o.optJSONObject("UserData") ?: continue
+                val at = parseDate(ud.optString("LastPlayedDate")) ?: continue
+                when {
+                    at.year > year -> continue
+                    at.year < year -> {
+                        olderCount++
+                        if (olderCount >= 25) {
+                            stop = true
+                            break
+                        }
+                    }
+                    else -> {
+                        olderCount = 0
+                        val item = EmbyItem.from(o)
+                        if (KidsMode.allows(item)) {
+                            result.add(WatchedEntry(item, at, ud.optInt("PlayCount", 1).coerceAtLeast(1)))
+                        }
+                    }
+                }
+            }
+            startIndex += len
+            val total = json.optInt("TotalRecordCount", Int.MAX_VALUE)
+            if (stop || len < PAGE_SIZE || startIndex >= total) break
         }
+        result
     }
 
     suspend fun compute(client: EmbyClient, year: Int): WrappedStats {
+        val cacheKey = "${client.baseUrl}|${client.userId}|$year|${KidsMode.active}|${KidsMode.maxAge}|${KidsMode.showUnrated}"
+        cacheMutex.withLock {
+            val hit = cache[cacheKey]
+            if (hit != null && System.currentTimeMillis() - hit.first < 5 * 60_000) return hit.second
+        }
         val list = watched(client, year)
-        val movies = list.filter { it.item.type == "Movie" }
-        val episodes = list.filter { it.item.type == "Episode" }
-        fun mins(e: WatchedEntry) = (e.item.runTimeTicks ?: 0L) / 600_000_000L * e.playCount
+        val stats = withContext(Dispatchers.Default) {
+            val movies = ArrayList<WatchedEntry>()
+            val episodes = ArrayList<WatchedEntry>()
+            val genreCounts = HashMap<String, Int>()
+            val seriesCounts = HashMap<String, MutableList<EmbyItem>>()
+            val actorCounts = HashMap<String, Pair<Person, Int>>()
+            val dayCounts = HashMap<LocalDate, Int>()
+            val decadeCounts = HashMap<Int, Int>()
+            val months = LongArray(12)
+            var totalMinutes = 0L
+            var rewatches = 0
+            var nightCount = 0
+            var weekendCount = 0
+            var oldestMovie: EmbyItem? = null
+            var longestMovie: EmbyItem? = null
+            var firstEntry: WatchedEntry? = null
+            var lastEntry: WatchedEntry? = null
 
-        val genres = list.flatMap { e -> e.item.genres.map { it } }.groupingBy { it }.eachCount()
-            .entries.sortedByDescending { it.value }.take(5).map { it.key to it.value }
+            for (e in list) {
+                val item = e.item
+                val m = (item.runTimeTicks ?: 0L) / 600_000_000L * e.playCount
+                totalMinutes += m
+                months[e.at.monthValue - 1] += m
+                if (e.playCount > 1) rewatches++
+                if (e.at.hour >= 22 || e.at.hour < 4) nightCount++
+                if (e.at.dayOfWeek.value >= 6) weekendCount++
 
-        val series = episodes.groupBy { it.item.seriesId ?: it.item.seriesName }
-            .map { (_, eps) -> Triple(eps.first().item.seriesName ?: "?", eps.first().item.seriesId, eps.size) }
-            .sortedByDescending { it.third }.take(5)
-        val topSeriesImage = series.firstOrNull()?.let { s ->
-            episodes.firstOrNull { it.item.seriesId == s.second }?.item?.let { ep ->
+                val d = e.at.toLocalDate()
+                dayCounts[d] = (dayCounts[d] ?: 0) + 1
+                if (firstEntry == null || e.at < firstEntry.at) firstEntry = e
+                if (lastEntry == null || e.at > lastEntry.at) lastEntry = e
+
+                for (g in item.genres) genreCounts[g] = (genreCounts[g] ?: 0) + 1
+
+                var actorAdded = 0
+                for (p in item.people) {
+                    if (p.type == "Actor") {
+                        val prev = actorCounts[p.id]
+                        actorCounts[p.id] = (prev?.first ?: p) to ((prev?.second ?: 0) + 1)
+                        actorAdded++
+                        if (actorAdded >= 8) break
+                    }
+                }
+
+                if (item.type == "Movie") {
+                    movies.add(e)
+                    item.year?.let { y ->
+                        val dec = y / 10 * 10
+                        decadeCounts[dec] = (decadeCounts[dec] ?: 0) + 1
+                        if (oldestMovie == null || y < (oldestMovie.year ?: Int.MAX_VALUE)) oldestMovie = item
+                    }
+                    if ((item.runTimeTicks ?: 0L) > (longestMovie?.runTimeTicks ?: -1L)) longestMovie = item
+                } else if (item.type == "Episode") {
+                    episodes.add(e)
+                    val sKey = item.seriesId ?: item.seriesName ?: "?"
+                    seriesCounts.getOrPut(sKey) { ArrayList() }.add(item)
+                }
+            }
+
+            val topGenres = genreCounts.entries.sortedByDescending { it.value }.take(5).map { it.key to it.value }
+            val topSeriesList = seriesCounts.values
+                .sortedByDescending { it.size }
+                .take(5)
+            val topSeries = topSeriesList.map { eps ->
+                Triple(eps.first().seriesName ?: "?", eps.first().seriesId, eps.size)
+            }
+            val topSeriesImage = topSeriesList.firstOrNull()?.firstOrNull()?.let { ep ->
                 ep.seriesId?.let { id -> id to ep.seriesPrimaryTag }
             }
+            val topActors = actorCounts.values.sortedByDescending { it.second }.take(6)
+            val busiest = dayCounts.maxByOrNull { it.value }?.let { it.key to it.value }
+            val decade = decadeCounts.maxByOrNull { it.value }?.let { it.key to it.value }
+            val n = list.size
+            val night = if (n == 0) 0 else nightCount * 100 / n
+            val weekend = if (n == 0) 0 else weekendCount * 100 / n
+
+            WrappedStats(
+                year = year,
+                minutes = totalMinutes,
+                movies = movies.size,
+                episodes = episodes.size,
+                titles = n,
+                rewatches = rewatches,
+                topGenres = topGenres,
+                topSeries = topSeries,
+                topSeriesImage = topSeriesImage,
+                topActors = topActors,
+                busiestDay = busiest,
+                monthMinutes = months,
+                decade = decade,
+                oldest = oldestMovie,
+                nightShare = night,
+                weekendShare = weekend,
+                first = firstEntry,
+                last = lastEntry,
+                longest = longestMovie,
+            )
         }
-
-        val actors = list.flatMap { e -> e.item.people.filter { it.type == "Actor" }.take(8) }
-            .groupBy { it.id }.map { (_, ps) -> ps.first() to ps.size }
-            .sortedByDescending { it.second }.take(6)
-
-        val busiest = list.groupBy { it.at.toLocalDate() }.maxByOrNull { it.value.size }?.let { it.key to it.value.size }
-        val months = LongArray(12).also { m -> list.forEach { m[it.at.monthValue - 1] += mins(it) } }
-        val decade = movies.mapNotNull { it.item.year?.let { y -> y / 10 * 10 } }.groupingBy { it }.eachCount()
-            .maxByOrNull { it.value }?.let { it.key to it.value }
-        val night = if (list.isEmpty()) 0 else list.count { it.at.hour >= 22 || it.at.hour < 4 } * 100 / list.size
-        val weekend = if (list.isEmpty()) 0 else list.count { it.at.dayOfWeek.value >= 6 } * 100 / list.size
-
-        return WrappedStats(
-            year = year,
-            minutes = list.sumOf { mins(it) },
-            movies = movies.size,
-            episodes = episodes.size,
-            titles = list.size,
-            rewatches = list.count { it.playCount > 1 },
-            topGenres = genres,
-            topSeries = series,
-            topSeriesImage = topSeriesImage,
-            topActors = actors,
-            busiestDay = busiest,
-            monthMinutes = months,
-            decade = decade,
-            oldest = movies.filter { it.item.year != null }.minByOrNull { it.item.year!! }?.item,
-            nightShare = night,
-            weekendShare = weekend,
-            first = list.minByOrNull { it.at },
-            last = list.maxByOrNull { it.at },
-            longest = movies.maxByOrNull { it.item.runTimeTicks ?: 0L }?.item,
-        )
+        cacheMutex.withLock { cache[cacheKey] = System.currentTimeMillis() to stats }
+        return stats
     }
 
     /** Text zum Teilen / Kopieren. */

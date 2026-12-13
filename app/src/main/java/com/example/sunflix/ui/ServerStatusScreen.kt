@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -113,7 +114,8 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun ServerCard(info: ServerInfo, jellyfin: Boolean = false) {
     Column(
-        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface).padding(14.dp)
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface)
+            .tvFocus(RoundedCornerShape(14.dp)).focusable().padding(14.dp)
     ) {
         Text(info.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         Text(
@@ -136,7 +138,8 @@ private fun ServerCard(info: ServerInfo, jellyfin: Boolean = false) {
 @Composable
 private fun PlayingCard(client: EmbyClient, session: SessionInfo, np: NowPlaying) {
     Column(
-        Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface).padding(12.dp)
+        Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface)
+            .tvFocus(RoundedCornerShape(14.dp)).focusable().padding(12.dp)
     ) {
         Row {
             Box(Modifier.width(64.dp).height(96.dp).clip(RoundedCornerShape(8.dp)).background(NightSurfaceHigh)) {

@@ -96,13 +96,18 @@ object AppLayout {
             .filter { it.type != "BoxSet" && (it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null) }
             .map { LATEST_PREFIX + it.id }
 
-    /** Automatische Skalierung: kompakt wie Emby – Fernseher am kleinsten (man sitzt nah genug für 80 %). */
+    /** Automatische Skalierung: für Android TV (Full HD & 4K) gut lesbar, unabhängig von der Box-DPI. */
     fun effectiveScale(context: Context): Float {
         if (scale > 0f) return scale
         val cfg = context.resources.configuration
         val tv = (cfg.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
         return when {
-            tv -> 0.8f
+            tv -> {
+                // Standard-TV (1920×1080 @ 320dpi oder 4K @ 640dpi) meldet ~540 dp Höhe;
+                // manche 4K-TV-Boxen melden 1080 dp bei 320dpi → proportional mitskalieren
+                val minDp = cfg.smallestScreenWidthDp
+                if (minDp >= 900) (0.88f * (minDp / 540f)).coerceIn(0.88f, 1.75f) else 0.88f
+            }
             com.example.sunflix.data.Platform.isDesktop -> 0.9f
             cfg.smallestScreenWidthDp >= 600 -> 0.95f
             else -> 0.92f

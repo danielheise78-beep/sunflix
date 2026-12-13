@@ -101,12 +101,13 @@ class VlcPlayerActivity : ComponentActivity() {
     private var discMode = false
     private var reporter: PlaybackReporter? = null
     private var seriesId: String? = null
+    private var shouldAutoPlay = true
+    private var grabberFn: (suspend () -> Any?)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.sunflix.ui.theme.SkinState.setting = com.example.sunflix.data.Settings(this).skin
         enterFullscreen()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val url = intent.requireString(EXTRA_URL)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
@@ -129,16 +130,18 @@ class VlcPlayerActivity : ComponentActivity() {
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> {
-                    reporter?.start({ player.time }, { !player.isPlaying })
-                    reporter?.pauseChanged(player.time, false)
+                    val firstStart = reporter?.start({ player.time }, { !player.isPlaying }) == true
+                    if (!firstStart) reporter?.pauseChanged(player.time, false)
                     ui.playing = true
                     ui.buffering = false
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     refreshTitles()
                     mediaSession.update(true, player.time)
                 }
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
                     if (ui.playing) reporter?.pauseChanged(player.time, true)
                     ui.playing = false
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     mediaSession.update(false, player.time, ended = event.type == MediaPlayer.Event.Stopped)
                 }
                 MediaPlayer.Event.Buffering -> ui.buffering = event.buffering < 100f
@@ -207,26 +210,43 @@ class VlcPlayerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         player.attachViews(videoLayout, null, false, false)
-        com.example.sunflix.data.FaceId.grabber = { com.example.sunflix.data.FaceId.grabFrom(videoLayout) }
-        player.play()
+        val grabber: suspend () -> Any? = { com.example.sunflix.data.FaceId.grabFrom(videoLayout) }
+        grabberFn = grabber
+        com.example.sunflix.data.FaceId.grabber = grabber
+        if (shouldAutoPlay) player.play()
     }
 
     override fun onStop() {
         super.onStop()
-        player.pause()
-        player.detachViews()
+        if (::player.isInitialized) {
+            shouldAutoPlay = player.isPlaying
+            player.pause()
+            player.detachViews()
+        }
     }
 
     private lateinit var mediaSession: SunflixSession
 
     override fun onDestroy() {
-        com.example.sunflix.data.FaceId.grabber = null
+        if (com.example.sunflix.data.FaceId.grabber === grabberFn) {
+            com.example.sunflix.data.FaceId.grabber = null
+        }
         if (::mediaSession.isInitialized) mediaSession.release()
-        reporter?.stop(ui.timeMs)
-        player.setEventListener(null)
-        player.stop()
-        player.release()
-        libVlc.release()
+        val finalPos = if (::player.isInitialized) player.time.coerceAtLeast(0L) else ui.timeMs
+        reporter?.stop(finalPos)
+        if (::player.isInitialized) {
+            player.setEventListener(null)
+            player.detachViews()
+        }
+        val p = if (::player.isInitialized) player else null
+        val v = if (::libVlc.isInitialized) libVlc else null
+        if (p != null || v != null) {
+            kotlin.concurrent.thread(name = "vlc-release", isDaemon = true) {
+                runCatching { p?.stop() }
+                runCatching { p?.release() }
+                runCatching { v?.release() }
+            }
+        }
         super.onDestroy()
     }
 
@@ -308,7 +328,10 @@ class VlcPlayerActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == KeyEvent.ACTION_UP) backConsumed = false; return true }
         }
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
+        val xrayVisible = intent.getStringExtra(EXTRA_ITEM) != null && !discMode && paused && !xrayHidden
+        val uiOverlayActive = controlsShown || ui.syncOpen || com.example.sunflix.ui.PlayerStats.visible || xrayVisible
+        if (event.action == KeyEvent.ACTION_DOWN && !uiOverlayActive) {
             val handled = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> if (discMode) { navigate(MediaPlayer.Navigate.Up); true } else false
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (discMode) { navigate(MediaPlayer.Navigate.Down); true } else false
@@ -341,10 +364,11 @@ class VlcPlayerActivity : ComponentActivity() {
         val itemId0 = intent.getStringExtra(EXTRA_ITEM)
         var controlsVisible by ::controlsShown
 
-        // Ausblenden nach 5 s – aber nicht, solange ein Disc-Menü läuft (kurze Titel)
+        // Ausblenden nach 5 s – aber nicht, solange ein Disc-Menü, Sync oder Stats offen sind
         val inMenuLikely = discMode && ui.lengthMs < 10 * 60 * 1000L
-        LaunchedEffect(controlsVisible, ui.playing, inMenuLikely) {
-            if (controlsVisible && ui.playing && !inMenuLikely) {
+        val keepControlsOpen = inMenuLikely || ui.syncOpen || com.example.sunflix.ui.PlayerStats.visible
+        LaunchedEffect(controlsVisible, ui.playing, keepControlsOpen) {
+            if (controlsVisible && ui.playing && !keepControlsOpen) {
                 delay(5000)
                 controlsVisible = false
             }
@@ -402,7 +426,7 @@ class VlcPlayerActivity : ComponentActivity() {
             val itemId = intent.getStringExtra(EXTRA_ITEM)
             var xrayClosed by ::xrayHidden
             val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
-            if (!paused) xrayClosed = false
+            LaunchedEffect(paused) { if (!paused) xrayClosed = false }
             if (itemId != null && !discMode && paused) {
                 Box(Modifier.align(Alignment.CenterStart)) {
                     com.example.sunflix.ui.PauseInfo(itemId, ui.timeMs, player.length.coerceAtLeast(0))

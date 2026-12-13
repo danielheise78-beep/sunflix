@@ -105,7 +105,7 @@ fun Fireworks(modifier: Modifier = Modifier) {
 
 // ---------------- Kino: Vorhang öffnet sich ----------------
 
-/** Roter Samtvorhang, der sich beim Start (oder beim Wechsel auf den Skin) öffnet. */
+/** Edler geraffter Samtvorhang mit Goldborte, der sich beim Start (oder beim Wechsel auf den Skin) öffnet. */
 @Composable
 fun CurtainIntro(key: String, modifier: Modifier = Modifier) {
     val open = remember(key) { Animatable(0f) }
@@ -113,40 +113,65 @@ fun CurtainIntro(key: String, modifier: Modifier = Modifier) {
 
     LaunchedEffect(key) {
         delay(350)
-        open.animateTo(1f, tween(durationMillis = 1600, easing = FastOutSlowInEasing))
+        open.animateTo(1f, tween(durationMillis = 2100, easing = FastOutSlowInEasing))
         done = true
     }
     if (done) return
 
-    val velvetDark = Color(0xFF5A0A10)
-    val velvetLight = Color(0xFFB71C1C)
-    val gold = Color(0xFFFFC94D)
+    val velvetDeep = Color(0xFF2B0306)
+    val velvetDark = Color(0xFF53070D)
+    val velvetMid = Color(0xFF8C1018)
+    val velvetLight = Color(0xFFBA1E28)
+    val goldLight = Color(0xFFFFE082)
+    val goldMid = Color(0xFFD4AF37)
+    val goldDark = Color(0xFF7C5E10)
 
     Canvas(modifier.fillMaxSize()) {
-        val half = size.width / 2f
-        val offset = half * open.value
-        val folds = 6
-        // linke und rechte Hälfte
-        listOf(-1f, 1f).forEach { side ->
-            val left = if (side < 0) -offset else half + offset
-            for (i in 0 until folds) {
-                val foldW = half / folds
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        listOf(velvetDark, velvetLight, velvetDark),
-                        startX = left + i * foldW,
-                        endX = left + (i + 1) * foldW,
-                    ),
-                    topLeft = Offset(left + i * foldW, 0f),
-                    size = Size(foldW + 1f, size.height),
+        val w = size.width
+        val h = size.height
+        val v = open.value.coerceIn(0f, 1f)
+        val half = w / 2f
+        val innerGap = half * v
+        val folds = 7
+
+        for (side in intArrayOf(-1, 1)) {
+            val outerX = if (side < 0) 0f else w
+            val innerX = if (side < 0) half - innerGap else half + innerGap
+            val span = kotlin.math.abs(innerX - outerX)
+            if (span > 1f) {
+                val foldW = span / folds
+                for (i in 0 until folds) {
+                    val left = if (side < 0) outerX + i * foldW else innerX + i * foldW
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(velvetDeep, velvetMid, velvetLight, velvetDark, velvetDeep),
+                            startX = left,
+                            endX = left + foldW + 1f,
+                        ),
+                        topLeft = Offset(left, 0f),
+                        size = Size(foldW + 1f, h),
+                    )
+                }
+                drawLine(
+                    brush = Brush.verticalGradient(listOf(goldDark, goldLight, goldMid, goldDark)),
+                    start = Offset(innerX, 0f),
+                    end = Offset(innerX, h),
+                    strokeWidth = 3f * density,
                 )
             }
         }
-        // Goldene Borte oben
+        // Goldene Blende oben
+        val baseDrop = 14f * density
         drawRect(
-            brush = Brush.verticalGradient(listOf(gold, Color(0xFF8D6E00))),
+            brush = Brush.verticalGradient(listOf(velvetDeep, velvetMid, velvetDark)),
             topLeft = Offset.Zero,
-            size = Size(size.width, 10f * density),
+            size = Size(w, baseDrop),
+        )
+        drawLine(
+            brush = Brush.horizontalGradient(listOf(goldDark, goldLight, goldMid, goldLight, goldDark)),
+            start = Offset(0f, baseDrop),
+            end = Offset(w, baseDrop),
+            strokeWidth = 2f * density,
         )
     }
 }

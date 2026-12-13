@@ -123,12 +123,18 @@ private fun QuizContent(client: EmbyClient, item: EmbyItem) {
                 Text(status)
             }
 
-            qs == null -> {
-                if (!item.played) Text(
-                    "⚠️ Achtung Spoiler – das Quiz verrät Teile der Handlung.",
-                    color = SunYellow, style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(Modifier.height(8.dp))
+            qs == null || qs.isEmpty() -> {
+                if (qs != null && qs.isEmpty()) {
+                    Text("Die KI hat leider keine Fragen erzeugt – bitte nochmal versuchen.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                } else if (!item.played) {
+                    Text(
+                        "⚠️ Achtung Spoiler – das Quiz verrät Teile der Handlung.",
+                        color = SunYellow, style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text("Wie schwer soll es werden?")
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

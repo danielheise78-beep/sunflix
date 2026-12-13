@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,7 +118,10 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
         }
         // Getippter Satz → per KI verstehen
         if (query.trim().split(" ").filter { it.isNotBlank() }.size >= 3 && voiceResult == null && !busy) {
-            TextButton(onClick = { understand(query.trim()) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            TextButton(
+                onClick = { understand(query.trim()) },
+                modifier = Modifier.padding(horizontal = 8.dp).tvFocus(RoundedCornerShape(10.dp))
+            ) {
                 Text("✨ Verstehen: „${query.trim()}“", color = SunYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -145,14 +150,31 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                 query.isBlank() && !VoiceState.listening && voiceStatus == null -> VoiceExamples(onPick = { understand(it) })
                 else -> result?.let { state ->
                     LoadView(state) { list ->
-                        Column {
-                            if (list.isEmpty()) Text("Nicht in deiner Sammlung.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            // Immer auch bei Seerr suchen: was noch fehlt, kann direkt angefragt werden
-                            SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) }, hideAvailable = list.isNotEmpty())
-                            YouTubeSearchSection(query.trim())
+                        val wide = remember(list) { list.count { it.isWide } > list.size / 2 }
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (wide) 190.dp else 112.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (list.isEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                                Text("Nicht in deiner Sammlung.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                                Column {
+                                    SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) }, hideAvailable = list.isNotEmpty())
+                                    YouTubeSearchSection(query.trim())
+                                    if (list.isNotEmpty()) {
+                                        Text("In deiner Sammlung", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
                             if (list.isNotEmpty()) {
-                                Text("In deiner Sammlung", Modifier.padding(start = 16.dp, top = 8.dp), fontWeight = FontWeight.SemiBold)
-                                ItemGrid(list, client, onOpen)
+                                items(list.size, key = { list[it].id }) { idx ->
+                                    val item = list[idx]
+                                    PosterCard(item, client, onClick = { onOpen(item) }, width = null, modifier = Modifier, wide = wide)
+                                }
                             }
                         }
                     }
@@ -188,7 +210,7 @@ private fun ListeningCard(onStop: () -> Unit) {
     )
     Column(
         Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onStop).padding(18.dp),
+            .background(MaterialTheme.colorScheme.surfaceVariant).tvFocus(RoundedCornerShape(16.dp)).clickable(onClick = onStop).padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -213,7 +235,7 @@ private fun VoiceHeading(title: String, sub: String, onClear: () -> Unit) {
             Text(title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = onClear) { Text("✕") }
+        TextButton(onClick = onClear, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("✕") }
     }
 }
 
@@ -229,17 +251,18 @@ private fun VoiceExamples(onPick: (String) -> Unit) {
         "Die Szene, in der der Hai auftaucht",
         "Etwas Lustiges für heute Abend",
     )
-    Column(Modifier.padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("🎙 Einfach fragen – z. B.:", fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         examples.forEach { ex ->
             Text(
                 "„$ex“",
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).tvFocus(RoundedCornerShape(10.dp))
-                    .clickable { onPick(ex) }.padding(vertical = 8.dp, horizontal = 6.dp),
+                    .clickable { onPick(ex) }.padding(vertical = 8.dp, horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

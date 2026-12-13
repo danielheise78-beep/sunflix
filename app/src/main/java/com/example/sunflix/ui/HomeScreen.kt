@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -43,14 +44,15 @@ fun HomeScreen(
     val homeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     TvInitialFocus(homeFocus, libraries is Load.Ok)
     val actions: @Composable () -> Unit = {
+        val btnMod = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
         // Sprachsuche direkt von der Startseite
         if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
-            androidx.compose.material3.TextButton(onClick = onVoice) { Text("🎙") }
+            androidx.compose.material3.TextButton(onClick = onVoice, modifier = btnMod) { Text("🎙") }
         // Favoriten: Stern links neben dem Benutzernamen
-        if (onFavorites != null) TextButton(onClick = onFavorites) { Text("⭐") }
+        if (onFavorites != null) TextButton(onClick = onFavorites, modifier = btnMod) { Text("⭐") }
         // 🏆 Familien-Liga (mit Sunflix-Server)
-        if (onLeague != null && com.example.sunflix.data.League.available) TextButton(onClick = onLeague) { Text("🏆") }
-        if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile) {
+        if (onLeague != null && com.example.sunflix.data.League.available) TextButton(onClick = onLeague, modifier = btnMod) { Text("🏆") }
+        if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile, modifier = btnMod) {
             Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
         }
     }
@@ -201,17 +203,22 @@ private fun BirthYearRow(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
 
 
 /** Reiter-Leiste mit allen Bibliotheken (unter dem Banner). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
     // Reihenfolge und Sichtbarkeit aus „Layout & Skalierung“
-    val order = com.example.sunflix.data.AppLayout.merge(com.example.sunflix.data.AppLayout.libTabs, all.map { it.id })
-    val libs = order.filter { it.visible }.mapNotNull { e -> all.firstOrNull { it.id == e.id } }
+    val libs = remember(all, com.example.sunflix.data.AppLayout.libTabs) {
+        val order = com.example.sunflix.data.AppLayout.merge(com.example.sunflix.data.AppLayout.libTabs, all.map { it.id })
+        order.filter { it.visible }.mapNotNull { e -> all.firstOrNull { it.id == e.id } }
+    }
     if (libs.isEmpty()) return
+    val tv = isTvDevice()
     androidx.compose.foundation.lazy.LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (isTvDevice()) 24.dp else 16.dp, vertical = 8.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+        modifier = if (tv) Modifier.focusRestorer() else Modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 10.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
     ) {
-        items(libs.size) { i ->
+        items(libs.size, key = { libs[it].id }) { i ->
             val lib = libs[i]
             val icon = when {
                 lib.type == "BoxSet" && lib.name == com.example.sunflix.data.Christmas.COLLECTION -> "🎄"

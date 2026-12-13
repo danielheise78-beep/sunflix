@@ -100,7 +100,7 @@ fun TvScreen(client: EmbyClient) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "📺 Sunflix TV", onBack = null) {
             if (channels.isNotEmpty() && !busy && !com.example.sunflix.data.KidsMode.active) {
-                TextButton(onClick = ::rebuild) { Text("Neu erstellen") }
+                TextButton(onClick = ::rebuild, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("Neu erstellen") }
             }
         }
 
@@ -122,7 +122,7 @@ fun TvScreen(client: EmbyClient) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = ::rebuild) { Text("📺 Sender erstellen") }
+                Button(onClick = ::rebuild, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text("📺 Sender erstellen") }
             }
         }
 

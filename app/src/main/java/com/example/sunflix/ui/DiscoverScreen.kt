@@ -1,6 +1,8 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,17 +78,17 @@ fun DiscoverScreen(onOpenLibraryItem: (String) -> Unit, onNavigate: (DiscoverTar
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "🧭 Entdecken", onBack = null)
-        // Schnellzugriffe
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }) { Text("📋 Anfragen") } }
-            item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }) { Text("🤖 KI-Wunschliste") } }
-            if (com.example.sunflix.data.AdminState.isAdmin) {
-                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }) { Text("📥 SABnzbd") } }
-                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }) { Text("📅 Kalender") } }
-                item { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }) { Text("💾 Speicher") } }
-            }
-        }
         if (seerr == null) {
+            val navBtn = Modifier.tvFocus(RoundedCornerShape(20.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "req") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }, modifier = navBtn) { Text("📋 Anfragen") } }
+                item(key = "wish") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }, modifier = navBtn) { Text("🤖 KI-Wunschliste") } }
+                if (com.example.sunflix.data.AdminState.isAdmin) {
+                    item(key = "dl") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }, modifier = navBtn) { Text("📥 SABnzbd") } }
+                    item(key = "cal") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }, modifier = navBtn) { Text("📅 Kalender") } }
+                    item(key = "sto") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }, modifier = navBtn) { Text("💾 Speicher") } }
+                }
+            }
             Text(
                 if (com.example.sunflix.data.AdminState.isAdmin)
                     "Trag in den Einstellungen deinen Seerr-Server ein – dann siehst du hier Trends, Beliebtes und " +
@@ -102,13 +104,50 @@ fun DiscoverScreen(onOpenLibraryItem: (String) -> Unit, onNavigate: (DiscoverTar
         val movies by rememberLoad(seerr) { seerr.popularMovies() }
         val series by rememberLoad(seerr) { seerr.popularSeries() }
         val upcoming by rememberLoad(seerr) { seerr.upcomingMovies() }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            (trending as? Load.Err)?.let { Text("Seerr: ${it.message}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-            SeerrRow("🔥 Gerade angesagt", trending.valueOrNull.orEmpty()) { selected = it }
-            SeerrRow("🎬 Beliebte Filme", movies.valueOrNull.orEmpty()) { selected = it }
-            SeerrRow("📺 Beliebte Serien", series.valueOrNull.orEmpty()) { selected = it }
-            SeerrRow("🗓 Demnächst im Kino", upcoming.valueOrNull.orEmpty()) { selected = it }
-            Spacer(Modifier.height(24.dp))
+        val anyLoading = trending is Load.Loading && movies is Load.Loading && series is Load.Loading && upcoming is Load.Loading
+        val firstError = listOf(trending, movies, series, upcoming).filterIsInstance<Load.Err>().firstOrNull()
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item(key = "nav") {
+                val navBtn = Modifier.tvFocus(RoundedCornerShape(20.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = if (isTvDevice()) 28.dp else 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "req") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }, modifier = navBtn) { Text("📋 Anfragen") } }
+                    item(key = "wish") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }, modifier = navBtn) { Text("🤖 KI-Wunschliste") } }
+                    if (com.example.sunflix.data.AdminState.isAdmin) {
+                        item(key = "dl") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }, modifier = navBtn) { Text("📥 SABnzbd") } }
+                        item(key = "cal") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }, modifier = navBtn) { Text("📅 Kalender") } }
+                        item(key = "sto") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }, modifier = navBtn) { Text("💾 Speicher") } }
+                    }
+                }
+            }
+            if (anyLoading) {
+                item(key = "loading") {
+                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), color = SunYellow, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Lade Entdecken …", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (firstError != null && trending.valueOrNull.isNullOrEmpty() && movies.valueOrNull.isNullOrEmpty()) {
+                item(key = "err") {
+                    Text("Seerr: ${firstError.message}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            trending.valueOrNull?.takeIf { it.isNotEmpty() }?.let { list ->
+                item(key = "trending") { SeerrRow("🔥 Gerade angesagt", list) { selected = it } }
+            }
+            movies.valueOrNull?.takeIf { it.isNotEmpty() }?.let { list ->
+                item(key = "movies") { SeerrRow("🎬 Beliebte Filme", list) { selected = it } }
+            }
+            series.valueOrNull?.takeIf { it.isNotEmpty() }?.let { list ->
+                item(key = "series") { SeerrRow("📺 Beliebte Serien", list) { selected = it } }
+            }
+            upcoming.valueOrNull?.takeIf { it.isNotEmpty() }?.let { list ->
+                item(key = "upcoming") { SeerrRow("🗓 Demnächst im Kino", list) { selected = it } }
+            }
         }
     }
     selected?.let { m -> SeerrDetailDialog(seerr!!, m, onOpenLibraryItem) { selected = null } }
@@ -166,13 +205,13 @@ fun RequestsScreen(onOpenLibraryItem: (String) -> Unit, onBack: () -> Unit) {
                             r.status == 1 && actions[r.id] == null && com.example.sunflix.data.AdminState.isAdmin -> Column {
                                 TextButton(onClick = {
                                     scope.launch { actions[r.id] = runCatching { seerr.approve(r.id); "✓ Freigegeben" }.getOrElse { it.message ?: "Fehler" }; tick++ }
-                                }) { Text("✓") }
+                                }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("✓") }
                                 TextButton(onClick = {
                                     scope.launch { actions[r.id] = runCatching { seerr.decline(r.id); "✗ Abgelehnt" }.getOrElse { it.message ?: "Fehler" }; tick++ }
-                                }) { Text("✗", color = MaterialTheme.colorScheme.error) }
+                                }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("✗", color = MaterialTheme.colorScheme.error) }
                             }
                             r.mediaStatus == 5 && r.serverItemId != null ->
-                                TextButton(onClick = { onOpenLibraryItem(r.serverItemId) }) { Text("▶") }
+                                TextButton(onClick = { onOpenLibraryItem(r.serverItemId) }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("▶") }
                             else -> {}
                         }
                     }
@@ -309,7 +348,10 @@ fun StorageScreen(onBack: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 disks.forEach { d ->
                     val warn = d.free < 50L * 1024 * 1024 * 1024 || d.usedFraction > 0.92f
-                    Column(Modifier.padding(vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(NightSurface).padding(12.dp)) {
+                    Column(
+                        Modifier.padding(vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(NightSurface).tvFocus(RoundedCornerShape(12.dp)).focusable().padding(12.dp)
+                    ) {
                         Text(d.label?.takeIf { it.isNotBlank() } ?: d.path, fontWeight = FontWeight.Bold)
                         if (d.label != null) Text(d.path, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(
@@ -399,7 +441,7 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
                 SunflixTextField(value = wish, onValueChange = { wish = it }, singleLine = true,
                     placeholder = { Text("z. B. die besten Horrorfilme der 80er") }, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { ask() }, enabled = !busy) { Text("Los") }
+                Button(onClick = { ask() }, enabled = !busy, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text("Los") }
             }
             if (busy) Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = SunYellow, strokeWidth = 2.dp)
@@ -411,25 +453,44 @@ fun WishlistScreen(client: EmbyClient, onBack: () -> Unit) {
             val toRequest = results.filter { checked[it.first.tmdbId] == true }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${results.size} Vorschläge", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                androidx.compose.material3.TextButton(onClick = {
-                    val all = results.filter { !it.first.requested }.all { checked[it.first.tmdbId] == true }
-                    results.forEach { if (!it.first.requested) checked[it.first.tmdbId] = !all }
-                }) { Text("Alle/Keine") }
-                androidx.compose.material3.TextButton(onClick = { ask(more = true) }) { Text("＋ Mehr") }
-                Button(enabled = toRequest.isNotEmpty() && requestResult == null, onClick = {
-                    scope.launch {
-                        var ok = 0
-                        toRequest.forEach { (m, _) -> if (runCatching { seerr.request(m) }.isSuccess) ok++ }
-                        requestResult = "✓ $ok von ${toRequest.size} angefragt"
-                    }
-                }) { Text("${toRequest.size} anfragen") }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val all = results.filter { !it.first.requested }.all { checked[it.first.tmdbId] == true }
+                        results.forEach { if (!it.first.requested) checked[it.first.tmdbId] = !all }
+                    },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))
+                ) { Text("Alle/Keine") }
+                androidx.compose.material3.TextButton(
+                    onClick = { ask(more = true) },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))
+                ) { Text("＋ Mehr") }
+                Button(
+                    enabled = toRequest.isNotEmpty() && requestResult == null,
+                    onClick = {
+                        scope.launch {
+                            var ok = 0
+                            toRequest.forEach { (m, _) -> if (runCatching { seerr.request(m) }.isSuccess) ok++ }
+                            requestResult = "✓ $ok von ${toRequest.size} angefragt"
+                        }
+                    },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))
+                ) { Text("${toRequest.size} anfragen") }
             }
             requestResult?.let { Text(it, color = SunYellow, modifier = Modifier.padding(horizontal = 16.dp)) }
-            LazyColumn {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 items(results, key = { it.first.type + it.first.tmdbId }) { (m, reason) ->
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = checked[m.tmdbId] == true, enabled = !m.requested,
-                            onCheckedChange = { checked[m.tmdbId] = it })
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .tvFocus(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !m.requested) {
+                                checked[m.tmdbId] = checked[m.tmdbId] != true
+                            }
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = checked[m.tmdbId] == true, enabled = !m.requested, onCheckedChange = null)
                         AsyncImage(model = m.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
                             modifier = Modifier.width(40.dp).height(60.dp).clip(RoundedCornerShape(4.dp)).background(NightSurfaceHigh))
                         Spacer(Modifier.width(10.dp))

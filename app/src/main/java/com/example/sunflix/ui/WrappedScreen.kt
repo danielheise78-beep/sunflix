@@ -30,11 +30,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -160,9 +160,10 @@ private fun Story(client: EmbyClient, s: WrappedStats, persona: Pair<String, Str
         index = (index + 1).coerceAtMost(pages.lastIndex)
     }
 
+    val bgBrush = remember(index) { Brush.linearGradient(PAGE_COLORS[index % PAGE_COLORS.size]) }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.linearGradient(PAGE_COLORS[index % PAGE_COLORS.size]))
+            .background(bgBrush)
             .pointerInput(pages.size, last) {
                 detectTapGestures(
                     onPress = {
@@ -189,15 +190,14 @@ private fun Story(client: EmbyClient, s: WrappedStats, persona: Pair<String, Str
                 Box(Modifier.widthIn(max = 640.dp)) { pages[i]() }
             }
         }
-        // Fortschrittsbalken oben (wie bei Stories)
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            pages.indices.forEach { i ->
-                Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f))) {
-                    val f = when { i < index -> 1f; i == index -> if (last) 1f else progress.value; else -> 0f }
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Color.White))
-                }
-            }
-        }
+        // Fortschrittsbalken oben (wie bei Stories) – liest progress.value erst in der Draw/Layer-Phase
+        StoryProgressBar(
+            count = pages.size,
+            index = index,
+            last = last,
+            progress = { progress.value },
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)
+        )
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 14.dp)) {
             Text("✕", color = Color.White, fontSize = 20.sp)
         }
@@ -233,15 +233,36 @@ private fun Poster(client: EmbyClient, item: EmbyItem?, width: Int = 120) {
     }
 }
 
+@Composable
+private fun StoryProgressBar(count: Int, index: Int, last: Boolean, progress: () -> Float, modifier: Modifier = Modifier) {
+    val trackColor = remember { Color.White.copy(alpha = 0.3f) }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (i in 0 until count) {
+            Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(trackColor)) {
+                when {
+                    i < index || (i == index && last) -> Box(Modifier.fillMaxSize().background(Color.White))
+                    i == index -> Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = progress().coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }.background(Color.White)
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Langsam fallendes Konfetti im Hintergrund */
 @Composable
 private fun Confetti() {
     val t by rememberInfiniteTransition(label = "confetti").animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart), label = "c")
     val dots = remember { List(40) { Triple(Math.random().toFloat(), Math.random().toFloat(), (2 + Math.random() * 5).toFloat()) } }
+    val colors = remember { List(4) { i -> Color.White.copy(alpha = 0.12f + i * 0.05f) } }
     Canvas(Modifier.fillMaxSize()) {
         dots.forEachIndexed { i, (x, y0, r) ->
             val y = ((y0 + t * (0.5f + (i % 5) * 0.12f)) % 1f) * size.height
-            drawCircle(Color.White.copy(alpha = 0.12f + (i % 4) * 0.05f), r * density, Offset(x * size.width, y))
+            drawCircle(colors[i % 4], r * density, Offset(x * size.width, y))
         }
     }
 }
@@ -252,7 +273,7 @@ private fun Confetti() {
 private fun IntroPage(s: WrappedStats) {
     val spin by rememberInfiniteTransition(label = "sun").animateFloat(0f, 360f, infiniteRepeatable(tween(20000, easing = LinearEasing)), label = "r")
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("☀", fontSize = 110.sp, color = Gold, modifier = Modifier.rotate(spin))
+        Text("☀", fontSize = 110.sp, color = Gold, modifier = Modifier.graphicsLayer { rotationZ = spin })
         Spacer(Modifier.height(20.dp))
         Kicker("Sunflix Rückblick")
         Text("Dein Jahr\n${s.year}", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 60.sp, textAlign = TextAlign.Center)
@@ -306,7 +327,12 @@ private fun GenrePage(s: WrappedStats) {
             LaunchedEffect(Unit) { delay(i * 180L); anim.animateTo(count / max, tween(900, easing = FastOutSlowInEasing)) }
             Text("${i + 1}. $genre", color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (i == 0) 24.sp else 18.sp)
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(if (i == 0) 18.dp else 12.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.15f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(anim.value).background(if (i == 0) Gold else Color.White.copy(alpha = 0.8f)))
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = anim.value.coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }.background(if (i == 0) Gold else Color.White.copy(alpha = 0.8f))
+                )
             }
         }
     }
@@ -366,8 +392,15 @@ private fun RhythmPage(s: WrappedStats) {
                 val anim = remember { Animatable(0f) }
                 LaunchedEffect(Unit) { delay(i * 60L); anim.animateTo(m / max, tween(700)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height((130 * anim.value).dp.coerceAtLeast(2.dp)).clip(RoundedCornerShape(4.dp))
-                        .background(if (i == best) Gold else Color.White.copy(alpha = 0.6f)))
+                    Box(Modifier.fillMaxWidth().height(130.dp), contentAlignment = Alignment.BottomCenter) {
+                        Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                scaleY = anim.value.coerceIn(0.015f, 1f)
+                                transformOrigin = TransformOrigin(0.5f, 1f)
+                            }.clip(RoundedCornerShape(4.dp))
+                                .background(if (i == best) Gold else Color.White.copy(alpha = 0.6f))
+                        )
+                    }
                     Text(MONTHS[i].take(1), color = Color.White, fontSize = 11.sp)
                 }
             }
@@ -431,7 +464,7 @@ private fun PersonaPage(persona: Pair<String, String>) {
     val pulse by rememberInfiniteTransition(label = "p").animateFloat(0.95f, 1.05f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "s")
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Kicker("Deine Film-Persönlichkeit")
-        Text("🔮", fontSize = 80.sp, modifier = Modifier.scale(pulse))
+        Text("🔮", fontSize = 80.sp, modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse })
         Text(persona.first, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 40.sp)
         Spacer(Modifier.height(16.dp))
         Text(persona.second, color = Color.White.copy(alpha = 0.9f), fontSize = 18.sp, textAlign = TextAlign.Center, lineHeight = 26.sp)
@@ -495,9 +528,10 @@ fun WrappedTeaser(onOpen: () -> Unit) {
     val month = LocalDate.now().monthValue
     if (month != 12 && month != 1) return
     val year = if (month == 1) LocalDate.now().year - 1 else LocalDate.now().year
+    val teaserBrush = remember { Brush.horizontalGradient(PAGE_COLORS[0]) }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(PAGE_COLORS[0])).tvFocus(RoundedCornerShape(16.dp)).clickable(onClick = onOpen).padding(16.dp),
+            .background(teaserBrush).tvFocus(RoundedCornerShape(16.dp)).clickable(onClick = onOpen).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("🎁", fontSize = 30.sp)

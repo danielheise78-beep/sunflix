@@ -16,7 +16,12 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -78,7 +83,12 @@ object FaceId {
         val inFrame = faces.take(8).map { embed(net, crop(frame, it.boundingBox)) }
 
         val actors = cast.filter { it.imageTag != null && (it.type == "Actor" || it.type == "GuestStar") }.distinctBy { it.id }.take(40)
-        val refs = actors.mapNotNull { p -> reference(context, client, net, p)?.let { p to it } }
+        val sem = Semaphore(6)
+        val refs = coroutineScope {
+            actors.map { p ->
+                async { sem.withPermit { reference(context, client, net, p)?.let { p to it } } }
+            }.awaitAll().filterNotNull()
+        }
 
         // Beste Zuordnung: jedes Gesicht höchstens eine Person und umgekehrt
         val pairs = buildList {
@@ -98,12 +108,18 @@ object FaceId {
 
     /** Fingerabdruck aus dem Profilfoto (wird auf dem Gerät gespeichert). */
     private suspend fun reference(context: Context, client: EmbyClient, net: Interpreter, p: Person): FloatArray? {
-        val key = "${p.id}_${p.imageTag}"
+        val safeId = p.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safeTag = (p.imageTag ?: "").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val key = "${safeId}_${safeTag}"
         refCache[key]?.let { return it }
-        val file = File(File(context.filesDir, "faces").apply { mkdirs() }, "$key.bin")
-        if (file.exists()) {
-            val b = ByteBuffer.wrap(file.readBytes())
-            return FloatArray(b.remaining() / 4) { b.float }.also { refCache[key] = it }
+        val facesDir = File(context.filesDir, "faces").apply { mkdirs() }
+        val file = File(facesDir, "$key.bin")
+        if (file.exists() && file.length() == 512L * 4L) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes != null && bytes.size == 512 * 4) {
+                val b = ByteBuffer.wrap(bytes)
+                return FloatArray(512) { b.float }.also { refCache[key] = it }
+            }
         }
         val photo = withContext(Dispatchers.IO) {
             runCatching {
@@ -115,7 +131,11 @@ object FaceId {
         val face = detect(photo).maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: return null
         val e = embed(net, crop(photo, face.boundingBox))
         val out = ByteBuffer.allocate(e.size * 4).apply { e.forEach { putFloat(it) } }
-        runCatching { file.writeBytes(out.array()) }
+        runCatching {
+            val tmp = File(facesDir, "$key.${java.util.UUID.randomUUID()}.tmp")
+            tmp.writeBytes(out.array())
+            if (!tmp.renameTo(file)) tmp.delete()
+        }
         return e.also { refCache[key] = it }
     }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,36 +110,53 @@ fun SeerrCard(media: SeerrMedia, width: androidx.compose.ui.unit.Dp? = 120.dp, h
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SeerrRow(title: String, items: List<SeerrMedia>, highlight: Boolean = false, subtitle: String? = null, onClick: (SeerrMedia) -> Unit) {
     if (items.isEmpty()) return
-    if (!highlight) {
-        SectionTitle(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m) { onClick(m) } }
-        }
-        return
-    }
-    // Hervorgehobener Seerr-Bereich (z. B. in der Suche): eigener Kasten in Seerr-Lila
-    Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(SeerrPurple.copy(alpha = 0.14f)).border(1.dp, SeerrPurple.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-            .padding(vertical = 10.dp)
+    val tv = isTvDevice()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pin = remember(density) { pinnedBringIntoView(with(density) { 24.dp.toPx() }) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
+            (if (tv) pin else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current)
     ) {
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "SEERR", Modifier.clip(RoundedCornerShape(6.dp)).background(SeerrPurple).padding(horizontal = 6.dp, vertical = 2.dp),
-                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black
-            )
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (!highlight) {
+            SectionTitle(title)
+            LazyRow(
+                modifier = if (tv) Modifier.focusRestorer() else Modifier,
+                contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp)
+            ) {
+                items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m) { onClick(m) } }
             }
+            return@CompositionLocalProvider
         }
-        Spacer(Modifier.height(8.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m, highlight = true) { onClick(m) } }
+        // Hervorgehobener Seerr-Bereich (z. B. in der Suche): eigener Kasten in Seerr-Lila
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(SeerrPurple.copy(alpha = 0.14f)).border(1.dp, SeerrPurple.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                .padding(vertical = 10.dp)
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "SEERR", Modifier.clip(RoundedCornerShape(6.dp)).background(SeerrPurple).padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black
+                )
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                modifier = if (tv) Modifier.focusRestorer() else Modifier,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(items, key = { it.type + it.tmdbId }) { m -> SeerrCard(m, highlight = true) { onClick(m) } }
+            }
         }
     }
 }
@@ -159,11 +177,14 @@ fun SeerrDetailDialog(
 ) {
     val scope = rememberCoroutineScope()
     val details by rememberLoad(media.type, media.tmdbId) { seerr.details(media.type, media.tmdbId) }
-    val chosen = remember { mutableStateListOf<Int>() }
+    val chosen = remember(media.type, media.tmdbId) { mutableStateListOf<Int>() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val m = details.valueOrNull?.first ?: media
     val seasons: List<SeerrSeason> = details.valueOrNull?.second ?: emptyList()
+    val requestableSeasons = remember(seasons) { seasons.filter { (it.status ?: 1) !in 2..5 } }
+    val canRequest = (!m.available && !m.requested) || (m.type == "tv" && requestableSeasons.isNotEmpty())
+    val waitingForSeasons = m.type == "tv" && details is Load.Loading
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -177,18 +198,49 @@ fun SeerrDetailDialog(
                 }
                 m.statusLabel?.let { Text(it, color = SunYellow, fontWeight = FontWeight.Bold) }
                 m.overview?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (m.type == "tv" && seasons.isNotEmpty() && !m.available) {
+                if (waitingForSeasons) {
                     Spacer(Modifier.height(10.dp))
-                    Text("Staffeln wählen (keine Auswahl = alle):", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = SunYellow)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Lade Staffeln …", style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (m.type == "tv" && seasons.isNotEmpty() && (!m.available || requestableSeasons.isNotEmpty())) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (requestableSeasons.isEmpty()) "Alle Staffeln bereits vorhanden/angefragt"
+                        else if (requestableSeasons.size < seasons.size) "Fehlende Staffeln wählen (keine Auswahl = alle fehlenden):"
+                        else "Staffeln wählen (keine Auswahl = alle):",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
                     seasons.forEach { s ->
-                        val have = s.status == 5
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        val st = s.status ?: 1
+                        val locked = st in 2..5
+                        val suffix = when (st) {
+                            5 -> " ✓"
+                            4 -> " ◐"
+                            3 -> " ⏳ Lädt"
+                            2 -> " ⏳ Angefragt"
+                            else -> ""
+                        }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .tvFocus(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !locked) {
+                                    if (s.number in chosen) chosen.remove(s.number) else chosen.add(s.number)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Checkbox(
-                                checked = have || s.number in chosen,
-                                enabled = !have,
-                                onCheckedChange = { on -> if (on) chosen.add(s.number) else chosen.remove(s.number) }
+                                checked = locked || s.number in chosen,
+                                enabled = !locked,
+                                onCheckedChange = null
                             )
-                            Text("${s.name} (${s.episodes} Folgen)" + if (have) " ✓" else "", style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.width(6.dp))
+                            Text("${s.name} (${s.episodes} Folgen)$suffix", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -197,21 +249,43 @@ fun SeerrDetailDialog(
             }
         },
         confirmButton = {
-            when {
-                m.available && m.serverItemId != null && onOpenInLibrary != null ->
-                    TextButton(onClick = { onOpenInLibrary(m.serverItemId); onDismiss() }) { Text("▶ In Sunflix ansehen") }
-                !m.available && !m.requested -> TextButton(enabled = !busy && message == null, onClick = {
-                    busy = true
-                    scope.launch {
-                        message = try {
-                            seerr.request(m, chosen.toList()); "✓ Angefragt!"
-                        } catch (e: Exception) { e.message ?: "Fehler" }
-                        busy = false
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if ((m.available || m.partially) && m.serverItemId != null && onOpenInLibrary != null) {
+                    TextButton(
+                        onClick = { onOpenInLibrary(m.serverItemId); onDismiss() },
+                        modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))
+                    ) { Text("▶ In Sunflix ansehen") }
+                }
+                if (canRequest && !waitingForSeasons) {
+                    TextButton(
+                        enabled = !busy && message == null,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val reqSeasons = when {
+                                    m.type != "tv" -> emptyList()
+                                    chosen.isNotEmpty() -> chosen.sorted()
+                                    requestableSeasons.size < seasons.size -> requestableSeasons.map { it.number }
+                                    else -> emptyList()
+                                }
+                                message = try {
+                                    seerr.request(m, reqSeasons)
+                                    if (reqSeasons.isEmpty()) "✓ Angefragt!"
+                                    else "✓ Staffel ${reqSeasons.joinToString(", ")} angefragt!"
+                                } catch (e: Exception) { e.message ?: "Fehler" }
+                                busy = false
+                            }
+                        },
+                        modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))
+                    ) {
+                        val label = if (m.type == "tv" && chosen.isNotEmpty()) "${chosen.size} Staffel(n) anfragen" else "Anfragen"
+                        Text(label)
                     }
-                }) { Text("Anfragen") }
-                else -> {}
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Schließen") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("Schließen") }
+        }
     )
 }

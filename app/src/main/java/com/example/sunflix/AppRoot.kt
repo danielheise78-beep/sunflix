@@ -1,12 +1,14 @@
 package com.example.sunflix
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -168,10 +170,13 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         .filter { it.visible || it.id == Tab.Settings.name }
         .mapNotNull { e -> Tab.entries.firstOrNull { it.name == e.id } }
     var tab by remember(client) { mutableStateOf(visibleTabs.firstOrNull() ?: Tab.Home) }
-    if (tab !in visibleTabs) tab = visibleTabs.first()
+    androidx.compose.runtime.LaunchedEffect(visibleTabs) {
+        if (visibleTabs.isNotEmpty() && tab !in visibleTabs) tab = visibleTabs.first()
+    }
+    val activeTab = if (tab in visibleTabs) tab else visibleTabs.firstOrNull() ?: Tab.Home
     // Jeder Reiter hat seinen eigenen Rückwärts-Stapel
     val stacks = remember(client) { Tab.entries.associateWith { mutableStateListOf<Screen>(Screen.Root) } }
-    val stack = stacks.getValue(tab)
+    val stack = stacks.getValue(activeTab)
 
     val push: (Screen) -> Unit = { stack.add(it) }
     val pop: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -209,14 +214,14 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         }
     }
 
-    BackHandler(enabled = stack.size > 1 || tab != visibleTabs.first()) {
+    BackHandler(enabled = stack.size > 1 || activeTab != visibleTabs.first()) {
         if (stack.size > 1) pop() else tab = visibleTabs.first()
     }
 
     // Ganz vorn: App nur beenden, wenn 5× schnell hintereinander Zurück gedrückt wird
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var backTimes by remember { mutableStateOf(listOf<Long>()) }
-    BackHandler(enabled = com.example.sunflix.data.Platform.backExits && !(stack.size > 1 || tab != visibleTabs.first())) {
+    BackHandler(enabled = com.example.sunflix.data.Platform.backExits && !(stack.size > 1 || activeTab != visibleTabs.first())) {
         val now = System.currentTimeMillis()
         backTimes = (backTimes + now).filter { now - it < 2500 }
         val left = 5 - backTimes.size
@@ -235,7 +240,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     val screens: @Composable (Modifier) -> Unit = { mod -> Box(mod) {
         // Fließende Übergänge zwischen den Bildschirmen
         androidx.compose.animation.AnimatedContent(
-            targetState = Triple(tab, stack.size, stack.last()),
+            targetState = Triple(activeTab, stack.size, stack.last()),
             transitionSpec = { screenTransition(initialState.first == targetState.first, targetState.second >= initialState.second) },
             label = "screen",
         ) { (tabNow, _, screen) ->
@@ -329,17 +334,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         tab = t
     }
 
-    // Fernbedienung: Steuerkreuz hoch/runter springt immer zum nächsten Element –
-    // auch aus Eingabefeldern heraus (die das sonst „festhalten“)
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val dpad = Modifier.onPreviewKeyEvent { e ->
-        if (!isTv || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        when (e.key) {
-            androidx.compose.ui.input.key.Key.DirectionDown -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
-            androidx.compose.ui.input.key.Key.DirectionUp -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
-            else -> false
-        }
-    }
     // Android-TV: Seitenleiste eingeklappt, öffnet sich erst mit „ganz nach links“ auf der Fernbedienung
     // Bibliotheken (Filme, Serien, Dokus …) direkt in der Seitenleiste
     val libraries by com.example.sunflix.ui.rememberCachedLoad(client, cached = { client.offline().libraries() }) { client.libraries() }
@@ -353,13 +347,30 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     }
     val currentLibrary = (stacks.getValue(Tab.Home).lastOrNull() as? Screen.Folder)?.id?.takeIf { tab == Tab.Home }
 
-    if (sideRail && isTv) Box(Modifier.fillMaxSize().then(dpad)) {
-        screens(Modifier.fillMaxSize().padding(start = 14.dp))
-        TvRail(visibleTabs, tab, tabClick, libs, currentLibrary, openLibrary, Modifier.align(Alignment.CenterStart))
-    } else if (sideRail) Row(Modifier.fillMaxSize().then(dpad)) {
-        SideRail(visibleTabs, tab, tabClick, libs, currentLibrary, openLibrary)
+    if (sideRail && isTv) {
+        val contentFocus = remember { FocusRequester() }
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        var moveToContentTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        androidx.compose.runtime.LaunchedEffect(moveToContentTick) {
+            if (moveToContentTick > 0) {
+                kotlinx.coroutines.delay(90)
+                if (!runCatching { contentFocus.requestFocus() }.getOrDefault(false)) {
+                    focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            screens(Modifier.fillMaxSize().padding(start = 16.dp).focusRequester(contentFocus).focusGroup())
+            TvRail(
+                visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary,
+                onExitRail = { moveToContentTick++ },
+                modifier = Modifier.align(Alignment.CenterStart)
+            )
+        }
+    } else if (sideRail) Row(Modifier.fillMaxSize()) {
+        SideRail(visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary)
         screens(Modifier.weight(1f).fillMaxHeight())
-    } else Column(Modifier.fillMaxSize().then(dpad)) {
+    } else Column(Modifier.fillMaxSize()) {
         screens(Modifier.weight(1f).fillMaxWidth())
         // Schmale Reiterleiste (statt der hohen Material-Leiste)
         Row(
@@ -370,7 +381,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 .height(52.dp)
         ) {
             visibleTabs.forEach { t ->
-                val selected = tab == t
+                val selected = activeTab == t
                 Column(
                     Modifier
                         .weight(1f)
@@ -414,21 +425,27 @@ private fun libraryIcon(lib: EmbyItem) = if (lib.type == "BoxSet" && lib.name ==
 
 /** Ein Eintrag der Seitenleiste (Symbol + Name) */
 @Composable
-private fun RailEntry(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RailEntry(
+    icon: String,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .background(
                 if (selected) SunYellow.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
                 androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
             )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(icon, fontSize = 18.sp)
         Spacer(Modifier.width(12.dp))
-        Text(label, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        Text(label, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurface,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
@@ -439,14 +456,27 @@ private fun RailEntry(icon: String, label: String, selected: Boolean, onClick: (
 private fun RailContent(
     tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
+    activeFocus: FocusRequester? = null,
     afterClick: () -> Unit = {},
 ) {
-    Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
-    tabs.forEach { t -> RailEntry(t.icon, t.label, t == current && currentLibrary == null) { onClick(t); afterClick() } }
+    Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp, bottom = 10.dp))
+    tabs.forEach { t ->
+        val selected = t == current && currentLibrary == null
+        RailEntry(
+            t.icon, t.label, selected,
+            modifier = if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier
+        ) { onClick(t); afterClick() }
+    }
     if (libraries.isNotEmpty()) {
         Text("MEDIATHEK", fontSize = 11.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 4.dp))
-        libraries.forEach { lib -> RailEntry(libraryIcon(lib), lib.name, lib.id == currentLibrary) { onLibrary(lib); afterClick() } }
+            modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp))
+        libraries.forEach { lib ->
+            val selected = lib.id == currentLibrary
+            RailEntry(
+                libraryIcon(lib), lib.name, selected,
+                modifier = if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier
+            ) { onLibrary(lib); afterClick() }
+        }
     }
 }
 
@@ -457,38 +487,42 @@ private fun SideRail(
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxHeight().width(200.dp).background(NightSurface)
+        Modifier.fillMaxHeight().width(210.dp).background(NightSurface)
             .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 14.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) { RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary) }
 }
 
 /** Einklappbare Seitenleiste für den Fernseher: schmaler Streifen, klappt bei Fokus auf. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TvRail(
     tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
+    onExitRail: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val width by androidx.compose.animation.core.animateDpAsState(if (open) 210.dp else 14.dp, label = "rail")
+    val activeFocus = remember { FocusRequester() }
+    val width by androidx.compose.animation.core.animateDpAsState(if (open) 244.dp else 16.dp, label = "rail")
+    BackHandler(enabled = open) { onExitRail() }
     Box(
         modifier.fillMaxHeight().width(width)
             .background(
-                if (open) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(NightSurface, NightSurface.copy(alpha = 0.92f)))
+                if (open) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(NightSurface, NightSurface.copy(alpha = 0.96f)))
                 else androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(SunYellow.copy(alpha = 0.35f), androidx.compose.ui.graphics.Color.Transparent))
             )
             .clipToBounds()
             .onFocusChanged { open = it.hasFocus }
+            .focusProperties { onEnter = { activeFocus.requestFocus() } }
     ) {
         Column(
-            Modifier.fillMaxHeight().width(210.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 16.dp, horizontal = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.fillMaxHeight().width(244.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(vertical = 18.dp, horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Nach der Auswahl zurück zum Inhalt – die Leiste klappt wieder ein
-            RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary,
-                afterClick = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) })
+            // Nach der Auswahl erst nach dem Rendern des neuen Reiters zurück in den Inhalt springen
+            RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary, activeFocus = activeFocus, afterClick = onExitRail)
         }
     }
 }

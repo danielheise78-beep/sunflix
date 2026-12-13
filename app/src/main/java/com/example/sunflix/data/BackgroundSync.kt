@@ -67,20 +67,38 @@ object BackgroundSync {
         WorkManager.getInstance(context).enqueueUniqueWork(ONCE, ExistingWorkPolicy.REPLACE, request)
     }
 
+    private fun readOrderedIds(prefs: android.content.SharedPreferences, orderedKey: String, legacyKey: String): List<String>? {
+        val raw = prefs.getString(orderedKey, null)
+        if (raw != null) return raw.split('\n').filter { it.isNotEmpty() }
+        return prefs.getStringSet(legacyKey, null)?.toList()
+    }
+
+    private fun writeOrderedIds(prefs: android.content.SharedPreferences, orderedKey: String, ids: List<String>, max: Int) {
+        val deduped = LinkedHashSet<String>(ids.size)
+        for (id in ids) {
+            deduped.remove(id)
+            deduped.add(id)
+        }
+        val trimmed = if (deduped.size > max) deduped.toList().takeLast(max) else deduped.toList()
+        prefs.edit { putString(orderedKey, trimmed.joinToString("\n")) }
+    }
+
     /** Vergleicht „Zuletzt hinzugefügt“ mit dem letzten Stand und meldet Neues. */
     suspend fun checkNewItems(context: Context, client: EmbyClient) {
         val prefs = context.getSharedPreferences("sunflix_notify", Context.MODE_PRIVATE)
-        val key = "seen_" + client.userId
+        val legacyKey = "seen_" + client.userId
+        val key = "seen_ord_" + client.userId
         val latest = client.latest()
-        val seen = prefs.getStringSet(key, null)
-        val ids = latest.map { it.id }.toSet()
-        if (seen == null) {
+        val seenList = readOrderedIds(prefs, key, legacyKey)
+        val ids = latest.map { it.id }
+        if (seenList == null) {
             // Erster Lauf: nur merken, nichts melden
-            prefs.edit { putStringSet(key, ids) }
+            writeOrderedIds(prefs, key, ids, 400)
             return
         }
+        val seen = seenList.toSet()
         val fresh = latest.filter { it.id !in seen }
-        prefs.edit { putStringSet(key, (seen + ids).toList().takeLast(400).toSet()) }
+        writeOrderedIds(prefs, key, seenList + ids, 400)
         if (fresh.isEmpty() || !canNotify(context)) return
         ensureChannel(context)
 
@@ -131,11 +149,12 @@ object BackgroundSync {
     suspend fun checkRequests(context: Context) {
         val seerr = SeerrClient.fromSettings(Settings(context)) ?: return
         val prefs = context.getSharedPreferences("sunflix_notify", Context.MODE_PRIVATE)
-        val done = prefs.getStringSet("requests_available", null)
+        val doneList = readOrderedIds(prefs, "requests_available_ord", "requests_available")
         val requests = seerr.requests(30)
-        val availableNow = requests.filter { it.mediaStatus == 5 }.map { it.id.toString() }.toSet()
-        prefs.edit { putStringSet("requests_available", (done.orEmpty() + availableNow).toList().takeLast(300).toSet()) }
-        if (done == null || !canNotify(context)) return   // erster Lauf: nur merken
+        val availableNow = requests.filter { it.mediaStatus == 5 }.map { it.id.toString() }
+        writeOrderedIds(prefs, "requests_available_ord", doneList.orEmpty() + availableNow, 300)
+        if (doneList == null || !canNotify(context)) return   // erster Lauf: nur merken
+        val done = doneList.toSet()
         val fresh = seerr.withDetails(requests.filter { it.id.toString() in availableNow && it.id.toString() !in done })
         if (fresh.isEmpty()) return
         ensureChannel(context)
@@ -166,14 +185,21 @@ object BackgroundSync {
         }
     }
 
-    /** Kleines Bild laden (für Widget und Benachrichtigung). */
-    suspend fun loadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    /** Kleines Bild laden (für Widget und Benachrichtigung), skaliert gegen zu große RemoteViews-Bitmaps. */
+    suspend fun loadBitmap(url: String, maxSizePx: Int = 480): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 8_000
             conn.readTimeout = 15_000
             try {
-                if (conn.responseCode != 200) null else conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                if (conn.responseCode != 200) return@runCatching null
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.isEmpty()) return@runCatching null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > maxSizePx || bounds.outHeight / sample > maxSizePx) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             } finally {
                 conn.disconnect()
             }

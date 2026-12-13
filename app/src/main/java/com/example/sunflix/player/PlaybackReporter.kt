@@ -10,6 +10,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -44,10 +45,10 @@ class PlaybackReporter(context: Context, private val itemId: String, url: String
         event?.let { put("EventName", it) }
     }
 
-    /** Startet das Melden. [position]/[paused] werden im Hauptthread abgefragt. */
-    fun start(position: () -> Long, paused: () -> Boolean) {
-        val c = client ?: return
-        if (started) return
+    /** Startet das Melden. [position]/[paused] werden im Hauptthread abgefragt. Liefert true beim ersten Start. */
+    fun start(position: () -> Long, paused: () -> Boolean): Boolean {
+        val c = client ?: return false
+        if (started) return false
         started = true
         loop = scope.launch {
             runCatching { c.reportPlaying(body(position(), paused())) }
@@ -56,6 +57,7 @@ class PlaybackReporter(context: Context, private val itemId: String, url: String
                 runCatching { c.reportProgress(body(position(), paused(), "timeupdate")) }
             }
         }
+        return true
     }
 
     fun pauseChanged(positionMs: Long, paused: Boolean) {
@@ -68,8 +70,10 @@ class PlaybackReporter(context: Context, private val itemId: String, url: String
     fun stop(positionMs: Long) {
         val c = client ?: return
         loop?.cancel()
-        if (!started) return
+        val wasStarted = started
         started = false
+        scope.cancel()
+        if (!wasStarted) return
         CoroutineScope(Dispatchers.IO).launch {
             withContext(NonCancellable) {
                 runCatching { c.reportStopped(body(positionMs, false)) }

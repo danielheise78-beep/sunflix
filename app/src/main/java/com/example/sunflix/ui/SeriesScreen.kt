@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -77,7 +78,14 @@ fun SeriesScreen(
             LaunchedEffect(seasons, next) {
                 if (season == null && seasons.isNotEmpty()) season = next?.parentIndexNumber?.takeIf { it in seasons } ?: seasons.first()
             }
-            val list = all.filter { it.parentIndexNumber == season }
+            val list = remember(all, season) { all.filter { it.parentIndexNumber == season } }
+            val completedSeasons = remember(all, seasons) {
+                seasons.associateWith { nr ->
+                    val eps = all.filter { it.parentIndexNumber == nr }
+                    eps.isNotEmpty() && eps.all { it.played }
+                }
+            }
+            val actors = remember(s.people) { s.people.filter { it.type == "Actor" }.distinctBy { it.id }.take(25) }
             val tint = rememberCoverColor(s.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
 
             CoverTinted(tint) {
@@ -85,12 +93,12 @@ fun SeriesScreen(
                     item { Header(client, s, next, all) }
                     if (seasons.isNotEmpty()) item {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 8.dp),
+                            modifier = if (isTvDevice()) Modifier.focusRestorer() else Modifier,
+                            contentPadding = PaddingValues(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(seasons) { nr ->
-                                val eps = all.filter { it.parentIndexNumber == nr }
-                                val done = eps.isNotEmpty() && eps.all { it.played }
+                            items(seasons, key = { it }) { nr ->
+                                val done = completedSeasons[nr] == true
                                 PillButton(
                                     (if (nr == 0) "Specials" else "Staffel $nr") + if (done) " ✓" else "",
                                     onClick = { season = nr },
@@ -101,7 +109,7 @@ fun SeriesScreen(
                     }
                     if (episodes is Load.Loading) item { LoadView(episodes) {} }
                     if (list.isNotEmpty()) item {
-                        val seen = list.count { it.played }
+                        val seen = remember(list) { list.count { it.played } }
                         Text(
                             "${list.size} Folgen · $seen gesehen",
                             Modifier.padding(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 4.dp),
@@ -110,10 +118,10 @@ fun SeriesScreen(
                         )
                     }
                     items(list, key = { it.id }) { ep -> EpisodeRow(client, ep, highlight = ep.id == next?.id, onOpen = { onEpisode(ep) }) }
-                    if (s.people.isNotEmpty()) item {
+                    if (actors.isNotEmpty()) item {
                         SectionTitle("Besetzung")
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(s.people.filter { it.type == "Actor" }.take(25), key = { it.id }) { p -> PersonChip(client, p) { onPerson(p) } }
+                            items(actors, key = { it.id }) { p -> PersonChip(client, p) { onPerson(p) } }
                         }
                         Spacer(Modifier.height(24.dp))
                     }
@@ -212,10 +220,11 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
             val img = ep.primaryTag?.let { client.imageUrl(ep.id, it, maxHeight = 300) }
                 ?: ep.backdropImage?.let { (t, id, tag) -> client.imageUrl(id, tag, t, maxHeight = 300) }
             if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            // Direkt abspielen
+            // Direkt abspielen (auf Touch-Geräten tippbar; auf TV öffnet OK die Folge ohne doppelten Fokus)
+            val tv = isTvDevice()
             Box(
                 Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { Playback.play(context, client, ep, if (ep.resumeMs > 60_000) ep.resumeMs else 0L) },
+                    .then(if (!tv) Modifier.clickable { Playback.play(context, client, ep, if (ep.resumeMs > 60_000) ep.resumeMs else 0L) } else Modifier),
                 contentAlignment = Alignment.Center
             ) { Text("▶", color = Color.White) }
             if (ep.played) Box(

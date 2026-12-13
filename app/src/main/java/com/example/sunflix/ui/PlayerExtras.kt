@@ -102,13 +102,17 @@ fun PlayerExtras(
     }
 
     // Fernbedienung: OK löst den eingeblendeten Knopf aus (statt Pause)
-    val okAction: (() -> Unit)? = when {
-        showIntro && introEnd != null -> { { onSeek(introEnd) } }
-        showNext && nextEp != null -> { { onPlayNext(nextEp) } }
-        else -> null
+    val okAction: (() -> Unit)? = remember(showIntro, introEnd, showNext, nextEp) {
+        when {
+            showIntro && introEnd != null -> { { onSeek(introEnd) } }
+            showNext && nextEp != null -> { { onPlayNext(nextEp) } }
+            else -> null
+        }
     }
-    androidx.compose.runtime.SideEffect { PlayerOk.action = okAction }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { PlayerOk.action = null } }
+    androidx.compose.runtime.DisposableEffect(okAction) {
+        PlayerOk.action = okAction
+        onDispose { if (PlayerOk.action === okAction) PlayerOk.action = null }
+    }
 
     Column(horizontalAlignment = Alignment.End) {
         if (showIntro && introEnd != null) {
@@ -145,8 +149,11 @@ private fun MovieCredits(context: android.content.Context, client: EmbyClient, m
     LaunchedEffect(Unit) { while (true) { pos = position(); delay(500) } }
     var dismissed by remember { mutableStateOf(false) }
     val show = pos >= creditsAt && !dismissed
-    androidx.compose.runtime.SideEffect { PlayerOk.action = if (show) onFinish else null }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { PlayerOk.action = null } }
+    val okAction: (() -> Unit)? = remember(show, onFinish) { if (show) onFinish else null }
+    androidx.compose.runtime.DisposableEffect(okAction) {
+        PlayerOk.action = okAction
+        onDispose { if (PlayerOk.action === okAction) PlayerOk.action = null }
+    }
     if (show) Row(
         Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xDD000000)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically

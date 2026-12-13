@@ -72,8 +72,14 @@ fun isWideLayout(): Boolean {
 fun DetailHero(client: EmbyClient, item: EmbyItem, content: @Composable ColumnScope.() -> Unit) {
     val (_, screenH) = windowSizeDp()
     val wide = isWideLayout()
+    val widthPx = LocalWindowInfo.current.containerSize.width
     val bg = Night
-    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, if (wide) 1080 else 720) }
+    val maxH = when {
+        widthPx >= 2400 -> 1440
+        wide -> 1080
+        else -> 720
+    }
+    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, maxH) }
     if (wide) {
         Box(Modifier.fillMaxWidth().heightIn(min = screenH * 0.66f)) {
             Box(Modifier.matchParentSize()) {

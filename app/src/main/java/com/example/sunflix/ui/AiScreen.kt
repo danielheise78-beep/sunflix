@@ -126,7 +126,7 @@ fun AiScreen(
     Column(Modifier.fillMaxSize()) {
         val listen = rememberVoiceInput { spoken -> query = spoken; ask(spoken) }
         TopBar(title = "✨ KI-Suche", onBack = onBack) {
-            androidx.compose.material3.TextButton(onClick = listen) { Text("🎙") }
+            androidx.compose.material3.TextButton(onClick = listen, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("🎙") }
         }
 
         if (initialQuery == null) {
@@ -134,13 +134,15 @@ fun AiScreen(
                 FilterChip(
                     selected = !sceneMode,
                     onClick = { sceneMode = false; error = null },
-                    label = { Text("Empfehlungen") }
+                    label = { Text("Empfehlungen") },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
                 )
                 Spacer(Modifier.width(8.dp))
                 FilterChip(
                     selected = sceneMode,
                     onClick = { sceneMode = true; error = null },
-                    label = { Text("🎬 Szene finden") }
+                    label = { Text("🎬 Szene finden") },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
                 )
             }
         }
@@ -156,7 +158,7 @@ fun AiScreen(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { ask() }, enabled = !busy && query.isNotBlank()) { Text("Fragen") }
+            Button(onClick = { ask() }, enabled = !busy && query.isNotBlank(), modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text("Fragen") }
         }
 
         val showIntro = !busy && if (sceneMode) sceneResults == null else result == null
@@ -172,11 +174,11 @@ fun AiScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(if (sceneMode) SCENE_EXAMPLES else EXAMPLES) { example ->
-                    OutlinedButton(onClick = { ask(example) }) { Text(example) }
+                items(if (sceneMode) SCENE_EXAMPLES else EXAMPLES, key = { it }) { example ->
+                    OutlinedButton(onClick = { ask(example) }, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text(example) }
                 }
             }
         }

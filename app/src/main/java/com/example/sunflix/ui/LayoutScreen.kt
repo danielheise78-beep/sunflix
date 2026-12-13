@@ -45,13 +45,14 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "Layout & Skalierung", onBack = onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).widthIn(max = 700.dp)) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 840.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
 
             // ---------- Skalierung ----------
             Section("🔍 Skalierung") {
                 Text(
                     "Macht Schrift, Cover und Knöpfe größer oder kleiner. „Automatisch“ wählt am Handy 92 %, am PC 90 %, " +
-                        "am Tablet 95 % und am Fernseher 80 %.",
+                        "am Tablet 95 % und am Fernseher 88 %.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -59,11 +60,16 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
                 AppLayout.SCALES.forEach { (value, label) ->
                     Row(
                         Modifier.fillMaxWidth()
-                            .selectable(selected = AppLayout.scale == value) { AppLayout.saveScale(context, value) }
-                            .padding(vertical = 2.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .tvFocus(RoundedCornerShape(10.dp))
+                            .selectable(selected = AppLayout.scale == value, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                AppLayout.saveScale(context, value)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = AppLayout.scale == value, onClick = { AppLayout.saveScale(context, value) })
+                        RadioButton(selected = AppLayout.scale == value, onClick = null)
+                        Spacer(Modifier.width(8.dp))
                         Text(label)
                     }
                 }
@@ -127,8 +133,11 @@ fun LayoutScreen(client: EmbyClient, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { AppLayout.reset(context) }) { Text("Alles zurücksetzen") }
-            Spacer(Modifier.height(32.dp))
+            OutlinedButton(onClick = { AppLayout.reset(context) }, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) {
+                Text("Alles zurücksetzen")
+            }
+            Spacer(Modifier.height(36.dp))
+        }
         }
     }
 }
@@ -175,17 +184,20 @@ private fun ReorderList(
             )
             TextButton(
                 onClick = { onChange(entries.toMutableList().apply { add(index - 1, removeAt(index)) }) },
-                enabled = index > 0
+                enabled = index > 0,
+                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
             ) { Text("▲") }
             TextButton(
                 onClick = { onChange(entries.toMutableList().apply { add(index + 1, removeAt(index)) }) },
-                enabled = index < entries.lastIndex
+                enabled = index < entries.lastIndex,
+                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
             ) { Text("▼") }
             Spacer(Modifier.width(4.dp))
             Switch(
                 checked = e.visible || e.id in locked,
                 enabled = e.id !in locked,
-                onCheckedChange = { on -> onChange(entries.map { if (it.id == e.id) it.copy(visible = on) else it }) }
+                onCheckedChange = { on -> onChange(entries.map { if (it.id == e.id) it.copy(visible = on) else it }) },
+                modifier = Modifier.tvFocus(RoundedCornerShape(16.dp))
             )
         }
     }

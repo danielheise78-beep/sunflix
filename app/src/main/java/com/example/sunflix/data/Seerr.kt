@@ -196,14 +196,33 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
     suspend fun details(type: String, tmdbId: Int): Pair<SeerrMedia?, List<SeerrSeason>> {
         val o = JSONObject(call("GET", "/$type/$tmdbId?language=de"))
         val media = SeerrMedia.from(o, type)
-        val infoSeasons = o.optJSONObject("mediaInfo")?.optJSONArray("seasons")
-        val seasonStatus = (0 until (infoSeasons?.length() ?: 0)).associate { i ->
-            val s = infoSeasons!!.getJSONObject(i); s.optInt("seasonNumber") to s.optInt("status")
+        val mediaInfo = o.optJSONObject("mediaInfo")
+        val seasonStatus = mutableMapOf<Int, Int>()
+        val infoSeasons = mediaInfo?.optJSONArray("seasons")
+        for (i in 0 until (infoSeasons?.length() ?: 0)) {
+            val s = infoSeasons!!.getJSONObject(i)
+            val nr = s.optInt("seasonNumber")
+            val st = s.optInt("status", 1)
+            if (st > (seasonStatus[nr] ?: 0)) seasonStatus[nr] = st
+        }
+        // Auch laufende/genehmigte Anfragen berücksichtigen (manche Seerr-Versionen pflegen mediaInfo.seasons erst später)
+        val infoRequests = mediaInfo?.optJSONArray("requests")
+        for (i in 0 until (infoRequests?.length() ?: 0)) {
+            val req = infoRequests!!.getJSONObject(i)
+            if (req.optInt("status") == 3) continue // abgelehnt
+            val reqSeasons = req.optJSONArray("seasons")
+            for (j in 0 until (reqSeasons?.length() ?: 0)) {
+                val nr = reqSeasons!!.getJSONObject(j).optInt("seasonNumber")
+                if ((seasonStatus[nr] ?: 1) < 2) seasonStatus[nr] = 2
+            }
         }
         val seasons = o.optJSONArray("seasons")?.let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }
                 .filter { it.optInt("seasonNumber") > 0 }
-                .map { SeerrSeason(it.optInt("seasonNumber"), it.optString("name"), it.optInt("episodeCount"), seasonStatus[it.optInt("seasonNumber")]) }
+                .map {
+                    val nr = it.optInt("seasonNumber")
+                    SeerrSeason(nr, it.optString("name").ifBlank { "Staffel $nr" }, it.optInt("episodeCount"), seasonStatus[nr])
+                }
         } ?: emptyList()
         return media to seasons
     }

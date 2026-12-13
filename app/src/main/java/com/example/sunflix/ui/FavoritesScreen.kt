@@ -37,19 +37,23 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
     Column(Modifier.fillMaxSize()) {
         TopBar("⭐ Favoriten", onBack = onBack)
         val all = items.valueOrNull.orEmpty()
-        val filters = listOf(
-            "all" to "Alle",
-            "Movie" to "Filme",
-            "Series" to "Serien",
-            "Episode" to "Folgen",
-            "BoxSet" to "Sammlungen",
-        ).filter { (k, _) -> k == "all" || all.any { it.type == k } }
+        val (filters, counts) = remember(all) {
+            val f = listOf(
+                "all" to "Alle",
+                "Movie" to "Filme",
+                "Series" to "Serien",
+                "Episode" to "Folgen",
+                "BoxSet" to "Sammlungen",
+            ).filter { (k, _) -> k == "all" || all.any { it.type == k } }
+            val c = all.groupingBy { it.type }.eachCount()
+            f to c
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(filters) { (k, label) ->
-                val n = if (k == "all") all.size else all.count { it.type == k }
+            items(filters, key = { it.first }) { (k, label) ->
+                val n = if (k == "all") all.size else counts[k] ?: 0
                 FilterChip(
                     selected = filter == k, onClick = { filter = k },
                     label = { Text("$label ($n)") },
@@ -60,7 +64,7 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
                     modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
                 )
             }
-            item {
+            item(key = "sort") {
                 FilterChip(
                     selected = false,
                     onClick = { sort = if (sort == "name") "added" else "name" },
@@ -70,7 +74,7 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
             }
         }
         LoadView(items) { _ ->
-            val shown = if (filter == "all") all else all.filter { it.type == filter }
+            val shown = remember(all, filter) { if (filter == "all") all else all.filter { it.type == filter } }
             val favPeople = people.valueOrNull.orEmpty()
             if (shown.isEmpty() && favPeople.isEmpty()) {
                 Text(

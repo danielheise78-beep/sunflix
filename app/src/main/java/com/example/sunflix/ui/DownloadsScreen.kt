@@ -70,13 +70,13 @@ fun DownloadsScreen() {
             )
         }
         LazyColumn {
-            items(entries, key = { it.itemId }) { e -> DownloadCard(e, tick) }
+            items(entries, key = { it.itemId }) { e -> DownloadCard(e, tick, onDeleted = { tick++ }) }
         }
     }
 }
 
 @Composable
-private fun DownloadCard(e: DownloadEntry, tick: Int) {
+private fun DownloadCard(e: DownloadEntry, tick: Int, onDeleted: () -> Unit) {
     val context = LocalContext.current
     val state = remember(e, tick) { Downloads.state(context, e) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -128,7 +128,7 @@ private fun DownloadCard(e: DownloadEntry, tick: Int) {
             onDismissRequest = { confirmDelete = false },
             title = { Text("Download löschen?") },
             text = { Text("„${e.name}“ wird von diesem Gerät entfernt. Auf dem Server bleibt alles erhalten.") },
-            confirmButton = { TextButton(onClick = { Downloads.delete(context, e.itemId); confirmDelete = false }) { Text("Löschen") } },
+            confirmButton = { TextButton(onClick = { Downloads.delete(context, e.itemId); confirmDelete = false; onDeleted() }) { Text("Löschen") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } }
         )
     }

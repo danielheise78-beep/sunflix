@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import time
+import urllib.parse
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -42,6 +43,11 @@ async def _startup():
     log.info("Sunflix-Server %s gestartet", VERSION)
     asyncio.create_task(christmas.scheduler())
     asyncio.create_task(quality.scheduler())
+
+
+@app.on_event("shutdown")
+async def _shutdown():
+    await services.close_client()
 
 
 # ---------- Anmeldung ----------
@@ -368,9 +374,11 @@ async def proxy(request: Request):
     if not services.has(service):
         return {"Status": 503, "Body": f"{service} ist auf dem Sunflix-Server nicht eingerichtet"}
     path = body.get("Path") or "/"
-    if not path.startswith("/") or "://" in path:
+    if not path.startswith("/") or path.startswith("//") or "://" in path or ".." in path or "#" in path:
         return {"Status": 400, "Body": "Ungültiger Pfad"}
     method = (body.get("Method") or "GET").upper()
+    if method not in ("GET", "POST", "PUT", "DELETE"):
+        return {"Status": 400, "Body": "Ungültige Methode"}
     try:
         code, text = await services.forward(service, method, path, body.get("Body"))
     except Exception as e:
@@ -402,11 +410,18 @@ async def song_id(request: Request):
     if not key:
         return {"Status": 503, "Body": "Auf dem Sunflix-Server ist kein AudD-Schlüssel eingetragen"}
     body = await request.json()
-    audio = base64.b64decode(body.get("AudioBase64") or "")
+    raw_b64 = body.get("AudioBase64") or ""
+    if len(raw_b64) > 7_000_000:
+        return {"Status": 413, "Body": "Audiodatei zu groß"}
     try:
-        async with httpx.AsyncClient(timeout=60) as c:
-            r = await c.post("https://api.audd.io/", data={"api_token": key, "return": "spotify"},
-                             files={"file": ("snippet.mp3", audio, "audio/mpeg")})
+        audio = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        return {"Status": 400, "Body": "Ungültige Audiodaten"}
+    try:
+        r = await services.client().post(
+            "https://api.audd.io/", data={"api_token": key, "return": "spotify"},
+            files={"file": ("snippet.mp3", audio, "audio/mpeg")}, timeout=60
+        )
         return {"Status": r.status_code, "Body": r.text}
     except Exception as e:
         return {"Status": 502, "Body": f"AudD nicht erreichbar: {e}"}
@@ -424,11 +439,12 @@ async def youtube(request: Request):
     if not key:
         return {"Status": 503, "Body": "Auf dem Sunflix-Server ist kein YouTube-Schlüssel eingetragen"}
     path = (await request.json()).get("Path") or ""
-    if not path.startswith(YT_ALLOWED) or "://" in path:
+    if not path.startswith(YT_ALLOWED) or "://" in path or ".." in path or "#" in path:
         return {"Status": 400, "Body": "Ungültige YouTube-Anfrage"}
     try:
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get("https://www.googleapis.com/youtube/v3" + path + "&key=" + key)
+        r = await services.client().get(
+            "https://www.googleapis.com/youtube/v3" + path + "&key=" + urllib.parse.quote_plus(key), timeout=30
+        )
         return {"Status": r.status_code, "Body": r.text}
     except Exception as e:
         return {"Status": 502, "Body": f"YouTube nicht erreichbar: {e}"}
@@ -459,7 +475,10 @@ async def app_quality_post(request: Request):
     body = await request.json()
     action = body.get("Action")
     if "MinHeight" in body:
-        db.put("q_min_height", str(int(body["MinHeight"])))
+        try:
+            db.put("q_min_height", str(int(body["MinHeight"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Ungültiges MinHeight")
     if "NeedGerman" in body:
         db.put("q_need_german", "1" if body["NeedGerman"] else "0")
     if "Auto" in body:
@@ -468,7 +487,7 @@ async def app_quality_post(request: Request):
         asyncio.create_task(quality.scan())
         return {"Message": "Prüfung läuft …"}
     if action == "upgrade":
-        ids = [int(i) for i in body.get("Tmdb", []) if str(i).isdigit()]
+        ids = [int(i) for i in (body.get("Tmdb") or []) if str(i).isdigit()]
         if not ids:
             ids = [r["tmdb"] for r in quality.results() if r.get("tmdb")]
         return {"Message": await quality.upgrade(ids)}
@@ -523,7 +542,11 @@ async def league_post(request: Request):
     kind = (body.get("Kind") or "").lower()
     detail = str(body.get("Detail") or "")[:120]
     if kind == "quiz":
-        points = max(0, min(int(body.get("Correct") or 0), 10)) * 5
+        try:
+            correct = int(body.get("Correct") or 0)
+        except (TypeError, ValueError):
+            return {"Ok": False, "Points": 0}
+        points = max(0, min(correct, 10)) * 5
     elif kind in LEAGUE_POINTS:
         points = LEAGUE_POINTS[kind]
     else:

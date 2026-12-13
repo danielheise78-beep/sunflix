@@ -89,8 +89,8 @@ fun YouTubeScreen() {
                     keyboardActions = KeyboardActions(onSearch = { query = input.trim() }),
                     modifier = Modifier.weight(1f)
                 )
-                if (query.isNotBlank()) TextButton(onClick = { query = ""; input = "" }) { Text("✕") }
-                else TextButton(onClick = { query = input.trim() }) { Text("Suchen") }
+                if (query.isNotBlank()) TextButton(onClick = { query = ""; input = "" }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("✕") }
+                else TextButton(onClick = { query = input.trim() }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("Suchen") }
             }
         }
 
@@ -220,7 +220,7 @@ fun YouTubeSearchSection(query: String) {
     if (!YouTube.available || query.isBlank()) return
     var show by remember(query) { mutableStateOf(false) }
     if (!show) {
-        TextButton(onClick = { show = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = { show = true }, modifier = Modifier.padding(horizontal = 8.dp).tvFocus(RoundedCornerShape(10.dp))) {
             Text("▶ „$query“ auf YouTube suchen", color = SunYellow)
         }
         return

@@ -13,7 +13,10 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.FileSystem
@@ -22,11 +25,24 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Für die Diagnose: letzter Fehler beim Laden eines Bildes */
 object ImageDiag {
+    private val loadedCount = AtomicInteger(0)
     var lastError by androidx.compose.runtime.mutableStateOf<String?>(null)
     var loaded by androidx.compose.runtime.mutableIntStateOf(0)
+
+    internal fun recordSuccess() {
+        val count = loadedCount.incrementAndGet()
+        DiagScope.launch { loaded = count }
+    }
+
+    internal fun recordError(err: String) {
+        DiagScope.launch { lastError = err }
+    }
+
+    private val DiagScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
 
 /**
@@ -52,11 +68,20 @@ class UrlConnectionFetcher(private val url: String, private val cacheDir: File?)
                     val code = c.responseCode
                     if (code !in 200..299) throw IOException("HTTP $code")
                     val mime = c.contentType
-                    ImageDiag.loaded++
+                    ImageDiag.recordSuccess()
                     if (file != null) {
-                        val tmp = File(file.path + ".tmp")
-                        c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                        val tmp = File(file.parentFile, "${file.name}.${java.util.UUID.randomUUID()}.tmp")
+                        try {
+                            c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                            if (!tmp.renameTo(file)) {
+                                if (!file.exists() || file.length() == 0L) {
+                                    file.delete()
+                                    if (!tmp.renameTo(file)) throw IOException("Cache-Datei konnte nicht gespeichert werden")
+                                }
+                            }
+                        } finally {
+                            if (tmp.exists()) tmp.delete()
+                        }
                         return@withContext SourceFetchResult(ImageSource(file.toOkioPath(), FileSystem.SYSTEM), mime, DataSource.NETWORK)
                     }
                     val bytes = c.inputStream.use { it.readBytes() }
@@ -68,7 +93,7 @@ class UrlConnectionFetcher(private val url: String, private val cacheDir: File?)
                 error = e
             }
         }
-        ImageDiag.lastError = "${error?.javaClass?.simpleName}: ${error?.message}\n$url"
+        ImageDiag.recordError("${error?.javaClass?.simpleName}: ${error?.message}\n$url")
         throw error ?: IOException("Bild konnte nicht geladen werden")
     }
 
@@ -87,10 +112,12 @@ fun SetupImageLoader() {
     val context = LocalContext.current
     setSingletonImageLoaderFactory { platformContext ->
         val dir = File(context.cacheDir, "img").apply { mkdirs() }
-        runCatching {
-            val files = dir.listFiles().orEmpty()
-            if (files.sumOf { it.length() } > 400L * 1024 * 1024) {
-                files.sortedBy { it.lastModified() }.take(files.size / 2).forEach { it.delete() }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val files = dir.listFiles().orEmpty()
+                if (files.sumOf { it.length() } > 400L * 1024 * 1024) {
+                    files.sortedBy { it.lastModified() }.take(files.size / 2).forEach { it.delete() }
+                }
             }
         }
         ImageLoader.Builder(platformContext)

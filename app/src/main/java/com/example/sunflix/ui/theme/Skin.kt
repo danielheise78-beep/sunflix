@@ -1,9 +1,9 @@
 package com.example.sunflix.ui.theme
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import java.util.Calendar
 
@@ -180,4 +180,4 @@ object SkinState {
     val current: Skin get() = Skins.resolve(setting)
 }
 
-val LocalSkin = staticCompositionLocalOf { Skins.Standard }
+val LocalSkin = compositionLocalOf { Skins.Standard }

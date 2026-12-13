@@ -1,4 +1,5 @@
 """Emby-Anmeldung und Weiterleitung an Seerr, Sonarr, Radarr, SABnzbd, AudD, YouTube."""
+import re
 import time
 import urllib.parse
 
@@ -12,6 +13,23 @@ SERVICES = {
     "radarr": ("radarr_url", "radarr_key", "/api/v3/system/status"),
     "sabnzbd": ("sab_url", "sab_key", "/api?output=json&mode=version"),
 }
+
+_USER_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
+_http_client: httpx.AsyncClient | None = None
+
+
+def client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=40, max_keepalive_connections=20))
+    return _http_client
+
+
+async def close_client() -> None:
+    global _http_client
+    if _http_client is not None and not _http_client.is_closed:
+        await _http_client.aclose()
+    _http_client = None
 
 
 def norm(url: str) -> str:
@@ -37,8 +55,10 @@ async def forward(service: str, method: str, path: str, body: str | None) -> tup
         headers["X-Api-Key"] = key
     if body:
         headers["Content-Type"] = "application/json"
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
-        r = await c.request((method or "GET").upper(), url, content=body.encode() if body else None, headers=headers)
+    r = await client().request(
+        (method or "GET").upper(), url, content=body.encode() if body else None, headers=headers,
+        timeout=60, follow_redirects=False
+    )
     return r.status_code, r.text
 
 
@@ -58,17 +78,20 @@ def auth_header(token: str | None = None) -> str:
 
 async def emby_user(token: str, user_id: str) -> dict | None:
     """Prüft das Emby-Token der App: gibt Name/Admin zurück oder None."""
-    if not token or not user_id or not emby_base():
+    if not token or not user_id or not _USER_ID_RE.match(user_id) or not emby_base():
         return None
     ck = token + "|" + user_id
+    now = time.time()
     hit = _user_cache.get(ck)
-    if hit and time.time() - hit[0] < 600:
+    if hit and now - hit[0] < 600:
         return hit[1]
     try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.get(f"{emby_base()}/Users/{user_id}",
-                            headers={"X-Emby-Token": token, "X-Emby-Authorization": auth_header(token),
-                                     "Authorization": auth_header(token)})
+        r = await client().get(
+            f"{emby_base()}/Users/{user_id}",
+            headers={"X-Emby-Token": token, "X-Emby-Authorization": auth_header(token),
+                     "Authorization": auth_header(token)},
+            timeout=15
+        )
         if r.status_code != 200:
             return None
         u = r.json()
@@ -76,14 +99,22 @@ async def emby_user(token: str, user_id: str) -> dict | None:
                 "admin": bool((u.get("Policy") or {}).get("IsAdministrator"))}
     except Exception:
         return None
-    _user_cache[ck] = (time.time(), user)
+    if len(_user_cache) >= 256:
+        expired = [k for k, (ts, _) in _user_cache.items() if now - ts >= 600]
+        for k in expired:
+            _user_cache.pop(k, None)
+        if len(_user_cache) >= 256:
+            _user_cache.pop(next(iter(_user_cache)), None)
+    _user_cache[ck] = (now, user)
     return user
 
 
 async def emby_login(username: str, password: str) -> dict:
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(f"{emby_base()}/Users/AuthenticateByName", json={"Username": username, "Pw": password},
-                         headers={"X-Emby-Authorization": auth_header(), "Authorization": auth_header()})
+    r = await client().post(
+        f"{emby_base()}/Users/AuthenticateByName", json={"Username": username, "Pw": password},
+        headers={"X-Emby-Authorization": auth_header(), "Authorization": auth_header()},
+        timeout=20
+    )
     if r.status_code != 200:
         raise PermissionError("Benutzername oder Passwort falsch")
     d = r.json()
@@ -92,13 +123,15 @@ async def emby_login(username: str, password: str) -> dict:
 
 
 async def emby_api(method: str, path: str) -> dict | list | None:
-    """Emby mit dem Server-API-Schlüssel (für Sammlungen)."""
+    """Emby/Jellyfin mit dem Server-API-Schlüssel (für Sammlungen)."""
     key = db.get("emby_api_key").strip()
     if not key:
         raise RuntimeError("Kein Emby-API-Schlüssel eingetragen (Emby-Dashboard → API-Schlüssel)")
     sep = "&" if "?" in path else "?"
-    async with httpx.AsyncClient(timeout=60) as c:
-        r = await c.request(method, f"{emby_base()}{path}{sep}api_key={urllib.parse.quote(key)}",
-                            headers={"Accept": "application/json"})
+    r = await client().request(
+        method, f"{emby_base()}{path}{sep}api_key={urllib.parse.quote(key)}",
+        headers={"Accept": "application/json", "X-Emby-Token": key},
+        timeout=60
+    )
     r.raise_for_status()
     return r.json() if r.content else None

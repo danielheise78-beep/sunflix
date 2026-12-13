@@ -4,9 +4,10 @@ import androidx.compose.foundation.lazy.items as listItems
 
 import kotlinx.coroutines.launch
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.Screen
@@ -98,7 +100,10 @@ fun FolderScreen(
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Ansicht:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     listOf("grid" to "▦ Raster", "list" to "☰ Liste", "wide" to "▭ Groß").forEach { (v, label) ->
-                        androidx.compose.material3.TextButton(onClick = { view = v; prefs.edit().putString(folder.id, v).apply() }) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { view = v; prefs.edit().putString(folder.id, v).apply() },
+                            modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        ) {
                             Text(label, color = if (view == v) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -125,7 +130,9 @@ private fun SortBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            OutlinedButton(onClick = { menuOpen = true }) { Text("⇅ ${sort.label}") }
+            OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
+                Text("⇅ ${sort.label}")
+            }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 SortOption.entries.forEach { option ->
                     DropdownMenuItem(
@@ -142,7 +149,7 @@ private fun SortBar(
         }
         if (sort != SortOption.Random) {
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onToggleDirection) {
+            OutlinedButton(onClick = onToggleDirection, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
                 Text(if (descending) "↓" else "↑")
             }
         }
@@ -150,7 +157,8 @@ private fun SortBar(
         FilterChip(
             selected = unwatched,
             onClick = onToggleUnwatched,
-            label = { Text("Ungesehen") }
+            label = { Text("Ungesehen") },
+            modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
         )
         Spacer(Modifier.weight(1f))
         count?.let { Text("$it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -159,7 +167,7 @@ private fun SortBar(
 
 @Composable
 fun ItemGrid(list: List<EmbyItem>, client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
-    val wide = list.count { it.isWide } > list.size / 2
+    val wide = remember(list) { list.count { it.isWide } > list.size / 2 }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (wide) 190.dp else 112.dp),
         contentPadding = PaddingValues(16.dp),
@@ -190,9 +198,10 @@ private fun FolderContent(list: List<EmbyItem>, client: EmbyClient, onOpen: (Emb
             }
             else -> {
                 val wideView = view == "wide"
+                val preferWide = remember(list, wideView) { wideView || (list.count { it.isWide } > list.size / 2) }
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(if (wideView) 260.dp else if (list.count { it.isWide } > list.size / 2) 190.dp else 112.dp),
+                    columns = GridCells.Adaptive(if (wideView) 260.dp else if (preferWide) 190.dp else 112.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = if (showAlphabet) 36.dp else 16.dp, top = 16.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -200,7 +209,7 @@ private fun FolderContent(list: List<EmbyItem>, client: EmbyClient, onOpen: (Emb
                 ) {
                     items(list, key = { it.id }) { item ->
                         PosterCard(item, client, onClick = { onOpen(item) }, width = null, modifier = Modifier,
-                            wide = wideView || (list.count { it.isWide } > list.size / 2))
+                            wide = preferWide)
                     }
                 }
             }
@@ -214,6 +223,7 @@ private fun FolderContent(list: List<EmbyItem>, client: EmbyClient, onOpen: (Emb
                     Text(
                         letter,
                         Modifier
+                            .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                             .clickable {
                                 scope.launch { if (view == "list") listState.scrollToItem(index) else gridState.scrollToItem(index) }
                             }
@@ -245,7 +255,14 @@ private fun ListRow(item: EmbyItem, client: EmbyClient, onClick: () -> Unit) {
             .clickable(onClick = onClick).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        androidx.compose.foundation.layout.Box(Modifier.width(60.dp)) { PosterCard(item, client, onClick = onClick, width = 60.dp, wide = false) }
+        androidx.compose.foundation.layout.Box(
+            Modifier.width(60.dp)
+                .aspectRatio(2f / 3f)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            CoverImage(item, client, wide = false)
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.name, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,

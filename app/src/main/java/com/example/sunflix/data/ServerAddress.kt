@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -21,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ServerAddress {
     private val active = ConcurrentHashMap<String, String>()
+    private val recoverMutex = Mutex()
 
     /** Kurzer Zustand für die Einstellungen, z. B. „Unterwegs – externe Adresse“ */
     var status by mutableStateOf<String?>(null)
@@ -32,9 +35,11 @@ object ServerAddress {
     /** Nach einem Verbindungsfehler: Adresse neu wählen (höchstens alle 20 Sekunden). true = gewechselt */
     suspend fun recover(base: String): Boolean {
         val ctx = appContext ?: return false
-        if (System.currentTimeMillis() - lastRecover < 20_000) return false
-        lastRecover = System.currentTimeMillis()
-        return check(ctx, base).also { if (it) DataRefresh.bump() }
+        return recoverMutex.withLock {
+            if (System.currentTimeMillis() - lastRecover < 20_000) return@withLock false
+            lastRecover = System.currentTimeMillis()
+            check(ctx, base).also { if (it) withContext(Dispatchers.Main) { DataRefresh.bump() } }
+        }
     }
 
     /** Adresse, die tatsächlich benutzt wird */
@@ -76,19 +81,20 @@ object ServerAddress {
     suspend fun check(context: Context, base: String): Boolean = withContext(Dispatchers.IO) {
         val before = map(base)
         val ext = normalize(externalUrl(context, base))
-        // http ↔ https: falls nur die andere Variante funktioniert
-        fun other(u: String) = when {
-            u.startsWith("https://", true) -> "http://" + u.substring(8)
-            u.startsWith("http://", true) -> "https://" + u.substring(7)
-            else -> u
-        }
-        when {
-            reachable(base, 2500) -> { active.remove(base); status = "Zu Hause – lokale Adresse" }
-            reachable(other(base), 3000) -> { active[base] = other(base); status = "Adresse per ${other(base).substringBefore(':')}" }
-            ext.isNotEmpty() && reachable(ext, 5000) -> { active[base] = ext; status = "Unterwegs – externe Adresse" }
-            ext.isNotEmpty() && reachable(other(ext), 5000) -> { active[base] = other(ext); status = "Unterwegs – externe Adresse" }
+        // Nur http -> https upgraden (nie stillschweigend von https auf unverschlüsseltes http herabstufen)
+        fun httpsUpgrade(u: String): String? =
+            if (u.startsWith("http://", true)) "https://" + u.substring(7) else null
+        val newStatus = when {
+            reachable(base, 2500) -> { active.remove(base); "Zu Hause – lokale Adresse" }
+            httpsUpgrade(base)?.let { up ->
+                if (reachable(up, 3000)) { active[base] = up; "Adresse per https" } else null
+            } != null -> "Adresse per https"
+            ext.isNotEmpty() && reachable(ext, 5000) -> { active[base] = ext; "Unterwegs – externe Adresse" }
+            ext.isNotEmpty() && httpsUpgrade(ext)?.let { up ->
+                if (reachable(up, 5000)) { active[base] = up; "Unterwegs – externe Adresse (HTTPS)" } else null
+            } != null -> "Unterwegs – externe Adresse (HTTPS)"
             mac(context, base).isNotBlank() -> {
-                status = "Server schläft – wird geweckt …"
+                withContext(Dispatchers.Main) { status = "Server schläft – wird geweckt …" }
                 wake(mac(context, base), broadcast(context, base), base)
                 var ok = false
                 for (i in 0 until 20) {
@@ -96,16 +102,21 @@ object ServerAddress {
                     if (reachable(base, 1500)) { active.remove(base); ok = true; break }
                     if (ext.isNotEmpty() && reachable(ext, 2000)) { active[base] = ext; ok = true; break }
                 }
-                status = if (ok) "Server wurde geweckt ✓" else "Server nicht erreichbar"
+                if (ok) "Server wurde geweckt ✓" else "Server nicht erreichbar"
             }
-            else -> status = "Server nicht erreichbar"
+            else -> "Server nicht erreichbar"
         }
+        withContext(Dispatchers.Main) { status = newStatus }
         map(base) != before
     }
 
     /** Magisches Paket (Wake-on-LAN): 6× 0xFF, dann 16× die MAC-Adresse. */
     fun wake(mac: String, broadcastAddr: String = "", base: String = "") {
-        val bytes = mac.split(':', '-', '.').filter { it.isNotBlank() }.map { it.toInt(16).toByte() }
+        val bytes = try {
+            mac.split(':', '-', '.').filter { it.isNotBlank() }.map { it.toInt(16).toByte() }
+        } catch (_: NumberFormatException) {
+            throw EmbyException("MAC-Adresse ungültig (Format AA:BB:CC:DD:EE:FF)")
+        }
         if (bytes.size != 6) throw EmbyException("MAC-Adresse ungültig (Format AA:BB:CC:DD:EE:FF)")
         val packet = ByteArray(6) { 0xFF.toByte() } + List(16) { bytes }.flatten().toByteArray()
         // Ziele: angegebene Broadcast-Adresse, allgemeiner Broadcast und das /24-Netz des Servers

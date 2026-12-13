@@ -66,7 +66,9 @@ fun TvSpotlightHeader(client: EmbyClient, fallback: EmbyItem?, actions: @Composa
 @Composable
 private fun SpotlightContent(client: EmbyClient, item: EmbyItem) {
     val bg = Night
-    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, 720) }
+    val widthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val maxH = if (widthPx >= 2400) 1440 else 1080
+    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, maxH) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(0.7f).align(Alignment.TopEnd)) {
             if (backdrop != null) AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

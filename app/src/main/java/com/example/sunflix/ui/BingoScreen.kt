@@ -69,9 +69,11 @@ private fun BingoContent(item: EmbyItem) {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("sunflix_bingo", android.content.Context.MODE_PRIVATE) }
     var fields by remember {
-        mutableStateOf(prefs.getString("f:${item.id}", null)?.let { j ->
-            JSONArray(j).let { a -> (0 until a.length()).map { a.getString(it) } }
-        })
+        mutableStateOf(runCatching {
+            prefs.getString("f:${item.id}", null)?.let { j ->
+                JSONArray(j).let { a -> (0 until a.length()).map { a.getString(it) } }
+            }
+        }.getOrNull())
     }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -120,6 +122,7 @@ private fun BingoContent(item: EmbyItem) {
         val card = remember(list) {
             val seed = (AdminState.userId ?: "") + item.id
             val picked = list.shuffled(kotlin.random.Random(seed.hashCode())).take(24).toMutableList()
+            while (picked.size < 24) picked.add("★ Bonus")
             picked.add(12, "☀ FREI")
             picked
         }

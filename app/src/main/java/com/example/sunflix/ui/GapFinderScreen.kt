@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -109,7 +110,7 @@ fun GapFinderScreen(client: EmbyClient, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "🧩 Lückenfinder", onBack = onBack) {
-            if (result != null && !busy) TextButton(onClick = ::analyse) { Text("Neu prüfen") }
+            if (result != null && !busy) TextButton(onClick = ::analyse, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) { Text("Neu prüfen") }
         }
 
         if (result == null && !busy) {
@@ -128,7 +129,7 @@ fun GapFinderScreen(client: EmbyClient, onBack: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = ::analyse) { Text("Sammlung prüfen") }
+                Button(onClick = ::analyse, modifier = Modifier.tvFocus(RoundedCornerShape(20.dp))) { Text("Sammlung prüfen") }
             }
         }
         if (busy) {
@@ -150,6 +151,8 @@ fun GapFinderScreen(client: EmbyClient, onBack: () -> Unit) {
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(NightSurface)
+                            .tvFocus(RoundedCornerShape(14.dp))
+                            .focusable()
                             .padding(14.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

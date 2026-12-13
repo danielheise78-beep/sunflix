@@ -100,10 +100,29 @@ fun TrailerBackdrop(client: EmbyClient, item: EmbyItem, modifier: Modifier = Mod
             prepare()
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    var started by remember(player) { mutableStateOf(false) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(player, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.pause()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (started) player.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.release()
+        }
+    }
     LaunchedEffect(player) {
         delay(2_000)
-        player.play()
+        started = true
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            player.play()
+        }
         delay(600)
         visible = true
     }

@@ -204,7 +204,9 @@ fun TopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            TextButton(onClick = onBack) { Text("←", fontSize = 22.sp, color = Color0White) }
+            TextButton(onClick = onBack, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
+                Text("←", fontSize = 22.sp, color = Color0White)
+            }
         } else {
             Spacer(Modifier.width(8.dp))
         }
@@ -373,7 +375,7 @@ fun PosterCard(
             color = if (focused) Color0White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = if (focused) 8.dp else 5.dp)
+            modifier = Modifier.padding(top = 8.dp)
         )
         // Zweite Zeile immer reservieren – sonst sind Kacheln unterschiedlich hoch
         Text(
@@ -389,8 +391,8 @@ fun PosterCard(
 /** Lädt das Cover; schlägt es fehl, wird der nächste Kandidat (z. B. Serien-Cover) versucht. */
 @Composable
 fun CoverImage(item: EmbyItem, client: EmbyClient, wide: Boolean = item.isWide) {
-    val candidates = remember(item.id, wide) { item.imageCandidates(wide) }
-    var index by remember(item.id, wide) { mutableIntStateOf(0) }
+    val candidates = remember(item.id, item.primaryTag, item.thumbTag, item.backdropTag, wide) { item.imageCandidates(wide) }
+    var index by remember(item.id, item.primaryTag, item.thumbTag, item.backdropTag, wide) { mutableIntStateOf(0) }
     val (type, imageId, tag) = candidates.getOrNull(index) ?: return
     AsyncImage(
         model = client.imageUrl(imageId, tag, type, maxHeight = if (wide) 360 else 480),
@@ -448,8 +450,8 @@ fun PosterRow(
             modifier = (if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                 .then(if (tv) Modifier.focusRestorer() else Modifier),
             // Etwas Luft, damit das vergrößerte Cover nicht abgeschnitten wird
-            contentPadding = PaddingValues(horizontal = if (tv) 24.dp else 16.dp, vertical = if (tv) 8.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp)
+            contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = if (tv) 12.dp else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp)
         ) {
             items(items, key = { it.id }) {
                 PosterCard(

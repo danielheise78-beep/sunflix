@@ -49,15 +49,21 @@ object Playback {
             return
         }
         scope.launch {
-            val source = client.mediaSource(item.id)
-            // Externe Text-Untertitel (z. B. .srt neben der Datei) – sonst sieht ExoPlayer sie nicht
-            val external = runCatching { client.subtitleTracks(item.id) }.getOrDefault(emptyList())
-                .filter { it.external }
-                .map { "${client.subtitleUrl(item.id, it)}|${it.language ?: ""}|${it.title}" }
-            // Qualität (Automatisch misst die Verbindung) und Format-Prüfung
-            val bitrate = com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source)
-            val verdict = com.example.sunflix.data.CodecSupport.check(context, source)
-            start(context, client, item, startMs, source, ArrayList(external), bitrate, verdict)
+            try {
+                val source = client.mediaSource(item.id)
+                // Externe Text-Untertitel (z. B. .srt neben der Datei) – sonst sieht ExoPlayer sie nicht
+                val external = runCatching { client.subtitleTracks(item.id) }.getOrDefault(emptyList())
+                    .filter { it.external }
+                    .map { "${client.subtitleUrl(item.id, it)}|${it.language ?: ""}|${it.title}" }
+                // Qualität (Automatisch misst die Verbindung) und Format-Prüfung
+                val bitrate = com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source)
+                val verdict = com.example.sunflix.data.CodecSupport.check(context, source)
+                start(context, client, item, startMs, source, ArrayList(external), bitrate, verdict)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Wiedergabe konnte nicht gestartet werden: ${e.message ?: "Fehler"}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -145,13 +151,19 @@ object Playback {
     /** Ausweich-Player für Formate, die ExoPlayer nicht kann (z. B. DTS-Ton, MPEG-2). */
     fun playWithVlc(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L) {
         scope.launch {
-            val source = client.mediaSource(item.id)
-            context.startActivity(
-                VlcPlayerActivity.intent(
-                    context, client.directStreamUrl(item, source), item.name,
-                    discMode = false, startMs = startMs, itemId = item.id
-                ).withSubtitles(context, item.id)
-            )
+            try {
+                val source = client.mediaSource(item.id)
+                context.startActivity(
+                    VlcPlayerActivity.intent(
+                        context, client.directStreamUrl(item, source), item.name,
+                        discMode = false, startMs = startMs, itemId = item.id
+                    ).withSubtitles(context, item.id)
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Wiedergabe konnte nicht gestartet werden: ${e.message ?: "Fehler"}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

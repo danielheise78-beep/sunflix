@@ -70,6 +70,8 @@ class VideoPlayerActivity : ComponentActivity() {
     private var reporter: PlaybackReporter? = null
     private var playerView: PlayerView? = null
     private var seriesId: String? = null
+    private var errorDialog: AlertDialog? = null
+    private var grabberFn: (suspend () -> Any?)? = null
 
     private var controlsShown by androidx.compose.runtime.mutableStateOf(false)
     /** Fernbedienung: kurze Anzeige beim Spulen („⏩ 30 s · 12:30 / 1:45:00“) */
@@ -162,8 +164,9 @@ class VideoPlayerActivity : ComponentActivity() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) reporter?.start({ exo.currentPosition }, { !exo.isPlaying })
-                reporter?.pauseChanged(exo.currentPosition, !isPlaying)
+                playerView?.keepScreenOn = isPlaying
+                val firstStart = isPlaying && reporter?.start({ exo.currentPosition }, { !exo.isPlaying }) == true
+                if (!firstStart) reporter?.pauseChanged(exo.currentPosition, !isPlaying)
                 xrayAt = if (!isPlaying && !exo.playWhenReady && exo.playbackState == Player.STATE_READY)
                     exo.currentPosition else null
             }
@@ -318,7 +321,9 @@ class VideoPlayerActivity : ComponentActivity() {
         setContentView(root)
         this.playerView = playerView
         // Standbild für die X-Ray-Gesichtserkennung
-        com.example.sunflix.data.FaceId.grabber = { com.example.sunflix.data.FaceId.grabFrom(playerView) }
+        val grabber: suspend () -> Any? = { com.example.sunflix.data.FaceId.grabFrom(playerView) }
+        grabberFn = grabber
+        com.example.sunflix.data.FaceId.grabber = grabber
         playerView.requestFocus()
     }
 
@@ -348,7 +353,9 @@ class VideoPlayerActivity : ComponentActivity() {
         }
         val pv = playerView
         val exo = pv?.player
-        if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible) {
+        // Wenn X-Ray oder Stats offen sind, sollen Steuerkreuz-Tasten die Oberfläche bedienen können
+        val overlayOpen = xrayAt != null || com.example.sunflix.ui.PlayerStats.visible
+        if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible && !overlayOpen) {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { remoteSeek(exo, -10_000); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { remoteSeek(exo, 30_000); return true }
@@ -361,7 +368,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        return pv?.dispatchKeyEvent(event) == true || super.dispatchKeyEvent(event)
+        return (!overlayOpen && pv?.dispatchKeyEvent(event) == true) || super.dispatchKeyEvent(event)
     }
 
     private fun remoteSeek(exo: Player, delta: Long) {
@@ -382,7 +389,7 @@ class VideoPlayerActivity : ComponentActivity() {
     /** Zeigt die genaue Fehlerursache und bietet die VLC-Engine als Ausweg an. */
     @OptIn(UnstableApi::class)
     private fun showError(error: PlaybackException, title: String, startMs: Long) {
-        if (isFinishing) return
+        if (isFinishing || isDestroyed) return
         val http = generateSequence(error.cause) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()
@@ -402,7 +409,8 @@ class VideoPlayerActivity : ComponentActivity() {
             else -> error.message ?: "Unbekannter Fehler"
         }
         val vlcUrl = intent.getStringExtra(EXTRA_VLC)
-        AlertDialog.Builder(this)
+        errorDialog?.dismiss()
+        errorDialog = AlertDialog.Builder(this)
             .setTitle("Wiedergabe fehlgeschlagen")
             .setMessage("$reason\n\nTechnisch: ${error.errorCodeName}${http?.let { " · HTTP ${it.responseCode}" } ?: ""}")
             .setNegativeButton("Schließen") { _, _ -> finish() }
@@ -451,13 +459,17 @@ class VideoPlayerActivity : ComponentActivity() {
         return builder.build()
     }
 
-    override fun onStop() {
-        super.onStop()
+    override fun onPause() {
+        super.onPause()
         player?.pause()
     }
 
     override fun onDestroy() {
-        com.example.sunflix.data.FaceId.grabber = null
+        errorDialog?.dismiss()
+        errorDialog = null
+        if (com.example.sunflix.data.FaceId.grabber === grabberFn) {
+            com.example.sunflix.data.FaceId.grabber = null
+        }
         player?.let { reporter?.stop(it.currentPosition) }
         mediaSession?.release()
         mediaSession = null

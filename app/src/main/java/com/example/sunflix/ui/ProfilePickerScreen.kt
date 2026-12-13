@@ -140,7 +140,7 @@ fun ProfilePickerScreen(
         }
 
         if (profiles.isNotEmpty()) {
-            TextButton(onClick = { editing = !editing }) {
+            TextButton(onClick = { editing = !editing }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
                 Text(if (editing) "Fertig" else "Profile verwalten")
             }
         }

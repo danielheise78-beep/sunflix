@@ -16,8 +16,11 @@ val buildNumber: Int = Properties().apply {
     val f = rootProject.file("version.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }.getProperty("nextBuild", "0").trim().toInt().let { local ->
-    // Auf GitHub Actions gibt der Workflow die fortlaufende Nummer vor
-    System.getenv("SUNFLIX_BUILD")?.toIntOrNull() ?: local
+    // Auf GitHub Actions gibt der Workflow die fortlaufende Nummer vor;
+    // lokal kann sunflix.build in local.properties gesetzt werden, damit Updates über GitHub-Releases installierbar bleiben
+    System.getenv("SUNFLIX_BUILD")?.toIntOrNull()
+        ?: localProps.getProperty("sunflix.build")?.trim()?.toIntOrNull()
+        ?: local
 }
 
 android {

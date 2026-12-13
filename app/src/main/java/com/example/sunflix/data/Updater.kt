@@ -45,8 +45,20 @@ object Updater {
     fun dueForCheck(c: Context): Boolean =
         available && autoCheck(c) && System.currentTimeMillis() - prefs(c).getLong("lastCheck", 0) > 20 * 3600_000L
 
-    /** Version „1.25“ → vergleichbare Zahl. */
-    private fun number(v: String): Int = v.removePrefix("v").substringAfter('.').substringBefore('-').toIntOrNull() ?: 0
+    /** Version „1.25“ → (Major, Minor) für sauberen Vergleich (z. B. 2.0 > 1.90). */
+    private fun versionPair(v: String): Pair<Int, Int> {
+        val clean = v.removePrefix("v").substringBefore('-')
+        val major = clean.substringBefore('.', "").toIntOrNull()
+        val minor = clean.substringAfter('.', "").toIntOrNull()
+        return if (major != null && minor != null) major to minor
+        else 1 to (clean.substringAfter('.').toIntOrNull() ?: 0)
+    }
+
+    private fun isNewer(remoteTag: String, localVersion: String): Boolean {
+        val (rMaj, rMin) = versionPair(remoteTag)
+        val (lMaj, lMin) = versionPair(localVersion)
+        return rMaj > lMaj || (rMaj == lMaj && rMin > lMin)
+    }
 
     /** Neueste Version auf GitHub – oder null, wenn die installierte aktuell ist. */
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
@@ -63,7 +75,7 @@ object Updater {
             val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             prefs(context).edit { putLong("lastCheck", System.currentTimeMillis()) }
             val tag = o.optString("tag_name")
-            if (number(tag) <= number(BuildConfig.VERSION_NAME)) return@withContext null
+            if (!isNewer(tag, BuildConfig.VERSION_NAME)) return@withContext null
             val assets = o.optJSONArray("assets")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
             val asset = assets.firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
             // Patch genau von der installierten Version auf die neue
@@ -94,7 +106,8 @@ object Updater {
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "Sunflix-${info.version}.apk")
+        val safeVersion = info.version.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "latest" }
+        val target = File(dir, "Sunflix-$safeVersion.apk")
         if (info.patchUrl != null) {
             val patch = File(dir, "update.sfxp")
             val ok = runCatching {
@@ -121,13 +134,21 @@ object Updater {
             setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/octet-stream")
             connectTimeout = 15_000
+            readTimeout = 30_000
         }
+        var conn: HttpURLConnection = first
         try {
-            val conn = if (first.responseCode in 300..399) {
+            if (first.responseCode in 300..399) {
                 val location = first.getHeaderField("Location") ?: throw EmbyException("Download-Link fehlt")
+                if (!location.startsWith("https://", ignoreCase = true)) {
+                    throw EmbyException("Unsicherer Download-Link abgelehnt")
+                }
                 first.disconnect()
-                (URL(location).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000 }
-            } else first
+                conn = (URL(location).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                }
+            }
             if (conn.responseCode !in 200..299) throw EmbyException("Download fehlgeschlagen (${conn.responseCode})")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: size
             conn.inputStream.use { input ->
@@ -147,10 +168,12 @@ object Updater {
                     }
                 }
             }
-            conn.disconnect()
         } catch (e: Exception) {
             target.delete()
             throw e
+        } finally {
+            runCatching { conn.disconnect() }
+            if (conn !== first) runCatching { first.disconnect() }
         }
     }
 
@@ -212,35 +235,39 @@ object Updater {
             return
         }
         // APK in den Installer kopieren – im Hintergrund, damit die Oberfläche nicht hängt
-        kotlin.concurrent.thread { try {
+        kotlin.concurrent.thread {
             val installer = pm.packageInstaller
-            val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(context.packageName)
-                setSize(apk.length())
-                if (android.os.Build.VERSION.SDK_INT >= 31) setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
-            val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
-                session.openWrite("base.apk", 0, apk.length()).use { out ->
-                    apk.inputStream().use { it.copyTo(out, 256 * 1024) }
-                    session.fsync(out)
+            var sessionId = -1
+            try {
+                val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(context.packageName)
+                    setSize(apk.length())
+                    if (android.os.Build.VERSION.SDK_INT >= 31) setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
-                val pending = android.app.PendingIntent.getBroadcast(
-                    context, id,
-                    Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.ACTION_STATUS),
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                sessionId = installer.createSession(params)
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, apk.length()).use { out ->
+                        apk.inputStream().use { it.copyTo(out, 256 * 1024) }
+                        session.fsync(out)
+                    }
+                    val pending = android.app.PendingIntent.getBroadcast(
+                        context, sessionId,
+                        Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.ACTION_STATUS),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                    )
+                    session.commit(pending.intentSender)
+                }
+            } catch (e: Exception) {
+                if (sessionId != -1) runCatching { installer.abandonSession(sessionId) }
+                // Notlösung: klassischer Installationsdialog
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                session.commit(pending.intentSender)
             }
-        } catch (e: Exception) {
-            // Notlösung: klassischer Installationsdialog
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        } }
+        }
     }
 }
 
@@ -289,6 +316,6 @@ class UpdateReceiver : android.content.BroadcastReceiver() {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { nm.notify(4711, n) }
+        runCatching { nm.notify(4712, n) }
     }
 }

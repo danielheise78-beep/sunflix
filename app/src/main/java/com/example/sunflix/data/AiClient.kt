@@ -1,6 +1,8 @@
 package com.example.sunflix.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -725,9 +727,11 @@ class AiClient(private val apiKey: String, private val model: String, private va
             conn.setRequestProperty("Authorization", "Bearer $apiKey")
             conn.setRequestProperty("HTTP-Referer", "https://sunflix.local")
             conn.setRequestProperty("X-Title", "Sunflix")
+            var payload = body
             if (model.startsWith("anthropic/")) {
-                // Claude über OpenRouter: Caching-Markierungen mitschicken, temperature weglassen
-                val msgs = body.optJSONArray("messages") ?: JSONArray()
+                // Claude über OpenRouter: Caching-Markierungen mitschicken, temperature weglassen (Kopie, damit Retries sauber bleiben)
+                payload = JSONObject(body.toString())
+                val msgs = payload.optJSONArray("messages") ?: JSONArray()
                 val fixed = JSONArray()
                 for (i in 0 until msgs.length()) {
                     val m = msgs.getJSONObject(i)
@@ -735,10 +739,10 @@ class AiClient(private val apiKey: String, private val model: String, private va
                         fixed.put(JSONObject().put("role", "system").put("content", JSONArray().put(cachedBlock(m.getString("content")))))
                     else fixed.put(m)
                 }
-                body.put("messages", cachedMessages(fixed))
-                body.remove("temperature")
+                payload.put("messages", cachedMessages(fixed))
+                payload.remove("temperature")
             }
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            conn.outputStream.use { it.write(payload.toString().toByteArray()) }
 
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
@@ -772,17 +776,18 @@ class AiClient(private val apiKey: String, private val model: String, private va
 
 /** Mediathek wird für 10 Minuten zwischengespeichert, damit Folgefragen schnell sind. */
 object CatalogCache {
+    private val mutex = Mutex()
     private var key: String? = null
     private var items: List<EmbyItem> = emptyList()
     private var loadedAt = 0L
 
-    suspend fun get(client: EmbyClient): List<EmbyItem> {
+    suspend fun get(client: EmbyClient): List<EmbyItem> = mutex.withLock {
         val k = client.baseUrl + client.userId + KidsMode.active + KidsMode.maxAge + KidsMode.showUnrated
         if (k != key || System.currentTimeMillis() - loadedAt > 10 * 60_000 || items.isEmpty()) {
             items = client.catalog()
             key = k
             loadedAt = System.currentTimeMillis()
         }
-        return items
+        items
     }
 }

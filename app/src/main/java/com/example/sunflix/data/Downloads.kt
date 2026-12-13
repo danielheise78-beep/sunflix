@@ -42,6 +42,7 @@ object Downloads {
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun dm(c: Context) = c.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
 
+    @Synchronized
     fun list(context: Context): List<DownloadEntry> = runCatching {
         val arr = JSONArray(prefs(context).getString("list", "[]"))
         List(arr.length()) { i ->
@@ -62,6 +63,7 @@ object Downloads {
         }
     }.getOrDefault(emptyList())
 
+    @Synchronized
     private fun save(context: Context, list: List<DownloadEntry>) {
         val arr = JSONArray()
         list.forEach { e ->
@@ -73,6 +75,11 @@ object Downloads {
             )
         }
         prefs(context).edit { putString("list", arr.toString()) }
+    }
+
+    @Synchronized
+    private fun upsert(context: Context, entry: DownloadEntry) {
+        save(context, list(context).filter { it.itemId != entry.itemId } + entry)
     }
 
     fun find(context: Context, itemId: String) = list(context).firstOrNull { it.itemId == itemId }
@@ -90,13 +97,29 @@ object Downloads {
     /** Startet den Download. compact = vom Server auf ca. 2 Mbit/s 720p umgewandelt (kleiner, dauert länger). */
     suspend fun start(context: Context, client: EmbyClient, item: EmbyItem, compact: Boolean) {
         val source = client.mediaSource(item.id)
-        val ext = when {
+        val rawExt = when {
             compact -> "mp4"
             item.isIso -> "iso"
             else -> source?.container ?: item.path?.substringAfterLast('.', "mkv")?.lowercase() ?: "mkv"
         }
-        val target = File(dir(context), "${item.id}.$ext")
+        val ext = rawExt.replace(Regex("[^a-zA-Z0-9]"), "").ifBlank { "mkv" }
+        val safeId = item.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val target = File(dir(context), "$safeId.$ext")
         if (target.exists()) target.delete()
+
+        // Cover für die Offline-Liste sichern (vor dem Einreihen, damit Abbruch keinen verwaisten Download hinterlässt)
+        val poster = item.coverImage?.let { (imgId, tag) ->
+            runCatching {
+                val f = File(dir(context), "$safeId.jpg")
+                withContext(Dispatchers.IO) {
+                    (URL(client.imageUrl(imgId, tag, maxHeight = 450)).openConnection() as HttpURLConnection).run {
+                        connectTimeout = 8_000; readTimeout = 15_000
+                        try { inputStream.use { input -> f.outputStream().use { input.copyTo(it) } } } finally { disconnect() }
+                    }
+                }
+                f.absolutePath
+            }.getOrNull()
+        }
 
         val url = if (compact) client.compactDownloadUrl(item, source) else client.discUrl(item)
         val request = DownloadManager.Request(Uri.parse(url))
@@ -107,19 +130,6 @@ object Downloads {
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
         val id = dm(context).enqueue(request)
-
-        // Cover für die Offline-Liste sichern
-        val poster = item.coverImage?.let { (imgId, tag) ->
-            runCatching {
-                val f = File(dir(context), "${item.id}.jpg")
-                withContext(Dispatchers.IO) {
-                    (URL(client.imageUrl(imgId, tag, maxHeight = 450)).openConnection() as HttpURLConnection).run {
-                        try { inputStream.use { input -> f.outputStream().use { input.copyTo(it) } } } finally { disconnect() }
-                    }
-                }
-                f.absolutePath
-            }.getOrNull()
-        }
 
         val entry = DownloadEntry(
             itemId = item.id,
@@ -134,14 +144,18 @@ object Downloads {
             filePath = target.absolutePath,
             posterPath = poster,
         )
-        save(context, list(context).filter { it.itemId != item.id } + entry)
+        upsert(context, entry)
         Stats.inc(context, Stats.DOWNLOAD)
     }
 
     fun state(context: Context, e: DownloadEntry): DownloadState {
         val cursor = dm(context).query(DownloadManager.Query().setFilterById(e.downloadId))
+        if (cursor == null) {
+            val f = File(e.filePath)
+            return DownloadState(f.exists() && f.length() > 0, !f.exists(), if (f.exists()) 1f else 0f, f.length(), f.length())
+        }
         cursor.use { c ->
-            if (c == null || !c.moveToFirst()) {
+            if (!c.moveToFirst()) {
                 // Eintrag beim DownloadManager weg (z. B. nach Neustart aufgeräumt) – Datei entscheidet
                 val f = File(e.filePath)
                 return DownloadState(f.exists() && f.length() > 0, !f.exists(), if (f.exists()) 1f else 0f, f.length(), f.length())
@@ -159,6 +173,7 @@ object Downloads {
         }
     }
 
+    @Synchronized
     fun delete(context: Context, itemId: String) {
         val e = find(context, itemId) ?: return
         runCatching { dm(context).remove(e.downloadId) }

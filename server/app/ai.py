@@ -3,7 +3,7 @@ import re
 
 import httpx
 
-from . import db
+from . import db, services
 
 ANTHROPIC = "https://api.anthropic.com/v1/messages"
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
@@ -76,9 +76,8 @@ async def _anthropic(messages, max_tokens):
     }
     if system:
         req["system"] = [_block(system, True)]
-    async with httpx.AsyncClient(timeout=180) as c:
-        r = await c.post(ANTHROPIC, json=req, headers={
-            "x-api-key": db.get("anthropic_key").strip(), "anthropic-version": "2023-06-01"})
+    r = await services.client().post(ANTHROPIC, json=req, headers={
+        "x-api-key": db.get("anthropic_key").strip(), "anthropic-version": "2023-06-01"}, timeout=180)
     if r.status_code // 100 != 2:
         msg = _error_message(r)
         code = r.status_code
@@ -116,10 +115,9 @@ async def _openrouter(messages, temperature, max_tokens):
         req["temperature"] = temperature
     if max_tokens:
         req["max_tokens"] = max_tokens
-    async with httpx.AsyncClient(timeout=180) as c:
-        r = await c.post(OPENROUTER, json=req, headers={
-            "Authorization": "Bearer " + db.get("openrouter_key").strip(),
-            "HTTP-Referer": "https://sunflix.local", "X-Title": "Sunflix"})
+    r = await services.client().post(OPENROUTER, json=req, headers={
+        "Authorization": "Bearer " + db.get("openrouter_key").strip(),
+        "HTTP-Referer": "https://sunflix.local", "X-Title": "Sunflix"}, timeout=180)
     if r.status_code // 100 != 2:
         msg = _error_message(r)
         code = r.status_code
@@ -128,7 +126,10 @@ async def _openrouter(messages, temperature, max_tokens):
                       "Zu viele Anfragen – kurz warten" if code == 429 else
                       f"KI-Fehler ({code})" + (f": {msg}" if msg else ""))
     data = r.json()
-    text = data["choices"][0]["message"].get("content") or ""
+    choices = data.get("choices") or []
+    if not choices:
+        raise AiError(_error_message(r) or "Leere KI-Antwort")
+    text = (choices[0].get("message") or {}).get("content") or ""
     u = data.get("usage", {})
     usage = {"in": u.get("prompt_tokens", 0), "out": u.get("completion_tokens", 0),
              "cache_read": (u.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0, "cache_write": 0}

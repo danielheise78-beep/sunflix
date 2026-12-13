@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -61,10 +62,27 @@ fun SplashOverlay(onDone: () -> Unit) {
     var finished by remember { mutableStateOf(false) }
     val finish = { if (!finished) { finished = true; onDone() } }
 
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            player?.let { p ->
+                runCatching { if (p.isPlaying) p.stop() }
+                runCatching { p.release() }
+            }
+            player = null
+        }
+    }
+
     LaunchedEffect(Unit) {
-        val player = if (Settings(context).startSound) runCatching {
-            MediaPlayer.create(context, R.raw.sunflix_cinema)?.apply { setVolume(0.8f, 0.8f); setOnCompletionListener { it.release() }; start() }
-        }.getOrNull() else null
+        if (Settings(context).startSound) {
+            player = runCatching {
+                MediaPlayer.create(context, R.raw.sunflix_cinema)?.apply {
+                    setVolume(0.8f, 0.8f)
+                    setOnCompletionListener { runCatching { it.release() }; if (player === it) player = null }
+                    start()
+                }
+            }.getOrNull()
+        }
         delay(330)
         launch { impact.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
         delay(150)
@@ -73,13 +91,12 @@ fun SplashOverlay(onDone: () -> Unit) {
         zoom.animateTo(1f, tween(1250, easing = androidx.compose.animation.core.FastOutLinearInEasing))
         fade.animateTo(0f, tween(380))
         finish()
-        if (player != null) runCatching { if (!player.isPlaying) player.release() }
     }
 
     val sun = SunYellow
-    val streakColors = listOf(sun, Color(0xFFFF8A00), Color(0xFFE63946), Color(0xFFFFE066), Color.White, Color(0xFFFFB627))
+    val streakColors = remember { listOf(sun, Color(0xFFFF8A00), Color(0xFFE63946), Color(0xFFFFE066), Color.White, Color(0xFFFFB627)) }
     Box(
-        Modifier.fillMaxSize().alpha(fade.value).background(Color.Black).clickable { finish() },
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(Color.Black).clickable { finish() },
         contentAlignment = Alignment.Center
     ) {
         // Lichtstreifen beim Flug in die Sonne
@@ -112,9 +129,12 @@ fun SplashOverlay(onDone: () -> Unit) {
             }
         }
         // Schriftzug: schlägt groß ein, fliegt dann auf die Kamera zu
-        val scale = (1.9f - 0.9f * impact.value) * (1f + zoom.value * zoom.value * 7f)
         Column(
-            Modifier.scale(scale).alpha(impact.value * (1f - zoom.value).coerceIn(0f, 1f)),
+            Modifier.graphicsLayer {
+                val s = (1.9f - 0.9f * impact.value) * (1f + zoom.value * zoom.value * 7f)
+                scaleX = s; scaleY = s
+                alpha = impact.value * (1f - zoom.value).coerceIn(0f, 1f)
+            },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("☀", fontSize = 64.sp, color = sun)

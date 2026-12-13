@@ -123,9 +123,10 @@ async def run() -> str:
             if col is None:
                 r = await services.emby_api("POST", f"/Collections?Name={urllib.parse.quote(COLLECTION)}&IsLocked=false&Ids={','.join(ids[:40])}")
                 cid = (r or {}).get("Id")
-                for i in range(40, len(ids), 40):
-                    await services.emby_api("POST", f"/Collections/{cid}/Items?Ids={','.join(ids[i:i + 40])}")
-                added = len(ids)
+                if cid:
+                    for i in range(40, len(ids), 40):
+                        await services.emby_api("POST", f"/Collections/{cid}/Items?Ids={','.join(ids[i:i + 40])}")
+                added = len(ids) if cid else 0
             else:
                 d = await services.emby_api("GET", f"/Items?ParentId={col['Id']}")
                 existing = {i["Id"] for i in (d or {}).get("Items", [])}
