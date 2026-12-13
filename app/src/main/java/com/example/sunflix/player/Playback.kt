@@ -27,6 +27,11 @@ object Playback {
     /** Externe Emby-Untertitel: Liste aus „URL|Sprache|Name“. */
     const val EXTRA_EXTERNAL_SUBS = "externalSubs"
 
+    private fun launchIntent(context: Context, intent: Intent) {
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
     private fun Intent.withSubtitles(context: Context, itemId: String): Intent {
         val f = com.example.sunflix.data.SubtitleTranslator.file(context, itemId)
         if (f.exists() && f.length() > 0) putExtra(EXTRA_SUBTITLE, f.absolutePath)
@@ -155,8 +160,8 @@ object Playback {
         val player = intent.withSubtitles(context, item.id)
         // 🍿 Kino-Vorfilm vor Filmen (nicht beim Fortsetzen)
         if (item.type == "Movie" && startMs < 60_000 && com.example.sunflix.data.Settings(context).cinemaIntro)
-            context.startActivity(CinemaIntroActivity.intent(context, player, item.name, item.year))
-        else context.startActivity(player)
+            launchIntent(context, CinemaIntroActivity.intent(context, player, item.name, item.year))
+        else launchIntent(context, player)
     }
 
     /** Heruntergeladenen Titel abspielen (ISO mit Disc-Menü über VLC). */
@@ -176,7 +181,8 @@ object Playback {
                 val source = client.mediaSource(item.id)
                 val pref = Settings(context).audioPrefFor(item.id, item.seriesId)
                 val chosen = pickTrack(source, pref)
-                context.startActivity(
+                launchIntent(
+                    context,
                     VlcPlayerActivity.intent(
                         context, client.directStreamUrl(item, source), item.name,
                         discMode = false, startMs = startMs, itemId = item.id,

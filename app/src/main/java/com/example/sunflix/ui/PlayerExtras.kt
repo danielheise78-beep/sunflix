@@ -73,25 +73,28 @@ fun PlayerExtras(
     val client = remember { SessionStore(context).client() } ?: return
     val item by rememberLoad(itemId) { client.item(itemId) }
     val loaded = item.valueOrNull ?: return
-    // Filme: nur der Abspann-Knopf (Marker z. B. vom Emby-Plugin EmbyCredits)
-    if (loaded.type == "Movie") { MovieCredits(context, client, loaded, position, onFinish); return }
-    val episode = loaded.takeIf { it.type == "Episode" } ?: return
-    val markers by rememberLoad(itemId) { IntroSkip.markers(context, client, episode) }
-    val next by rememberLoad(itemId) { IntroSkip.nextEpisode(client, episode) }
+    val queueNext = remember(itemId) { com.example.sunflix.data.PlaybackQueue.nextAfter(itemId) }
+    // Filme ohne aktive Wiedergabeliste: nur der Abspann-Knopf (Marker z. B. vom Emby-Plugin EmbyCredits)
+    if (loaded.type == "Movie" && queueNext == null) { MovieCredits(context, client, loaded, position, onFinish); return }
+    val episode = loaded.takeIf { it.type == "Episode" }
+    val markers by rememberLoad(itemId) { if (episode != null) IntroSkip.markers(context, client, episode) else IntroSkip.markers(context, client, loaded) }
+    val seriesNext by rememberLoad(itemId, queueNext) {
+        if (queueNext == null && episode != null) IntroSkip.nextEpisode(client, episode) else null
+    }
 
     var pos by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { pos = position(); dur = duration(); delay(500) } }
 
     val m: EpisodeMarkers? = markers.valueOrNull
-    val introEnd = m?.introEndMs
+    val introEnd = if (episode != null) m?.introEndMs else null
     val showIntro = introEnd != null && pos in ((m?.introStartMs ?: 0L) - 1_000)..(introEnd - 2_000)
 
-    val nextEp = next.valueOrNull
-    // 2 Minuten vor Schluss: nächste Folge vorbereiten
+    val nextEp = queueNext ?: seriesNext.valueOrNull
+    // 2 Minuten vor Schluss: nächsten Titel vorbereiten
     val warm = nextEp != null && dur > 0 && pos > dur - 120_000
     LaunchedEffect(warm) { if (warm && nextEp != null) client.warmUp(nextEp) }
-    val creditsAt = m?.creditsStartMs ?: (dur - 35_000)
+    val creditsAt = m?.creditsStartMs ?: (dur - if (queueNext != null && episode == null) 20_000 else 35_000)
     var dismissed by remember { mutableStateOf(false) }
     val showNext = nextEp != null && dur > 60_000 && pos >= creditsAt && !dismissed
     var countdown by remember { mutableIntStateOf(10) }
@@ -127,7 +130,8 @@ fun PlayerExtras(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.widthIn(max = 260.dp)) {
-                    Text("Nächste Folge in $countdown s", color = SunYellow, fontWeight = FontWeight.Bold)
+                    val heading = if (queueNext != null && nextEp.type != "Episode") "Nächster Titel in $countdown s" else "Nächste Folge in $countdown s"
+                    Text(heading, color = SunYellow, fontWeight = FontWeight.Bold)
                     Text(listOfNotNull(nextEp.subtitle, nextEp.name).joinToString(" · "), color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }

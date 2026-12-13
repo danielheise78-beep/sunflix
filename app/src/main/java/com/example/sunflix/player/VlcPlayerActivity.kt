@@ -107,6 +107,7 @@ class VlcPlayerActivity : ComponentActivity() {
     private var reporter: PlaybackReporter? = null
     private var seriesId: String? = null
     private var shouldAutoPlay = true
+    private var nextLaunched = false
     private var grabberFn: (suspend () -> Any?)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,7 +179,16 @@ class VlcPlayerActivity : ComponentActivity() {
                             "und ob die ISO nicht kopiergeschützt ist."
                     else "Wiedergabe fehlgeschlagen."
                 }
-                MediaPlayer.Event.EndReached -> finish()
+                MediaPlayer.Event.EndReached -> {
+                    val currentId = intent.getStringExtra(EXTRA_ITEM)
+                    val nextItem = if (!discMode) currentId?.let { com.example.sunflix.data.PlaybackQueue.nextAfter(it) } else null
+                    val client = com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()
+                    if (nextItem != null && client != null && !nextLaunched) {
+                        nextLaunched = true
+                        Playback.play(this@VlcPlayerActivity, client, nextItem)
+                    }
+                    finish()
+                }
             }
         }
 
@@ -431,8 +441,11 @@ class VlcPlayerActivity : ComponentActivity() {
                         onSeek = { player.setTime(it) },
                         onFinish = { finish() },
                         onPlayNext = { next ->
-                            com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.let {
-                                Playback.play(this@VlcPlayerActivity, it, next)
+                            if (!nextLaunched) {
+                                nextLaunched = true
+                                com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.let {
+                                    Playback.play(this@VlcPlayerActivity, it, next)
+                                }
                             }
                             finish()
                         }

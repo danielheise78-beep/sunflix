@@ -42,6 +42,8 @@ import com.example.sunflix.data.CatalogCache
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 import com.example.sunflix.data.EpisodeCache
+import com.example.sunflix.data.PlaybackQueue
+import com.example.sunflix.data.SearchPlaylistStore
 import com.example.sunflix.data.Settings
 import com.example.sunflix.ui.theme.SunYellow
 import kotlinx.coroutines.Job
@@ -70,10 +72,15 @@ fun AiScreen(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
 
-    var query by rememberSaveable { mutableStateOf(initialQuery ?: "") }
+    val saved = remember(client.baseUrl, client.userId, initialQuery) {
+        if (initialQuery == null) SearchPlaylistStore.load(context, client, "ai") else null
+    }
+    var query by rememberSaveable { mutableStateOf(initialQuery ?: saved?.query ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<AiResult?>(null) }
+    var result by remember {
+        mutableStateOf(saved?.takeIf { it.items.isNotEmpty() }?.let { AiResult("", it.items) })
+    }
     var job by remember { mutableStateOf<Job?>(null) }
 
     fun ask(text: String = query) {
@@ -88,11 +95,18 @@ fun AiScreen(
             try {
                 val ai = AiClient.from(settings)
                 val theme = AiClient.detectEpisodeTheme(q)
-                result = if (theme != null) {
+                val res = if (theme != null) {
                     val candidates = AiClient.filterThemeEpisodes(EpisodeCache.get(client), theme)
                     ai.recommendEpisodes(q, theme, candidates)
                 } else {
                     ai.recommend(q, CatalogCache.get(client))
+                }
+                result = res
+                if (res.items.isNotEmpty()) {
+                    SearchPlaylistStore.save(context, client, "ai", q, res.items)
+                    PlaybackQueue.set(res.items)
+                } else {
+                    SearchPlaylistStore.clear(context, client, "ai")
                 }
                 com.example.sunflix.data.Stats.inc(context, com.example.sunflix.data.Stats.AI_ASK)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -169,8 +183,24 @@ fun AiScreen(
         }
 
         result?.takeIf { !busy }?.let { r ->
-            if (r.items.isNotEmpty()) ItemGrid(r.items, client, onOpen)
-            else Text("Keine Treffer.", Modifier.padding(horizontal = hPad, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.items.isNotEmpty()) {
+                SearchPlaylistRow(
+                    items = r.items,
+                    client = client,
+                    onClear = {
+                        SearchPlaylistStore.clear(context, client, "ai")
+                        PlaybackQueue.clear()
+                        result = null
+                        query = ""
+                    }
+                )
+                ItemGrid(r.items, client) { item ->
+                    PlaybackQueue.set(r.items, item.id)
+                    onOpen(item)
+                }
+            } else {
+                Text("Keine Treffer.", Modifier.padding(horizontal = hPad, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

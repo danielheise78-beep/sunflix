@@ -94,6 +94,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private var seekHintJob: kotlinx.coroutines.Job? = null
     private var seekAccum = 0L
     private var droppedFrames = 0
+    private var nextLaunched = false
 
     @OptIn(UnstableApi::class)
     private fun addDroppedFrameCounter(exo: ExoPlayer) {
@@ -192,8 +193,18 @@ class VideoPlayerActivity : ComponentActivity() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    // TV-Sender: nahtlos mit der nächsten Sendung weiter
-                    intent.getStringExtra(EXTRA_CHANNEL)?.let { Playback.playChannel(applicationContext, it) }
+                    val ch = intent.getStringExtra(EXTRA_CHANNEL)
+                    if (ch != null) {
+                        Playback.playChannel(applicationContext, ch)
+                    } else if (!nextLaunched) {
+                        val currentId = intent.getStringExtra(EXTRA_ITEM)
+                        val nextItem = currentId?.let { com.example.sunflix.data.PlaybackQueue.nextAfter(it) }
+                        val client = com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()
+                        if (nextItem != null && client != null) {
+                            nextLaunched = true
+                            Playback.play(this@VideoPlayerActivity, client, nextItem)
+                        }
+                    }
                     finish()
                 }
             }
@@ -303,8 +314,11 @@ class VideoPlayerActivity : ComponentActivity() {
                                 onSeek = { exo.seekTo(it) },
                                 onFinish = { finish() },
                                 onPlayNext = { next ->
-                                    com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
-                                        Playback.play(this@VideoPlayerActivity, it, next)
+                                    if (!nextLaunched) {
+                                        nextLaunched = true
+                                        com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
+                                            Playback.play(this@VideoPlayerActivity, it, next)
+                                        }
                                     }
                                     finish()
                                 }

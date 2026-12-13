@@ -1,5 +1,6 @@
 package com.example.sunflix.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Mitwirkende Person (Schauspieler, Gaststar …) aus Emby. */
@@ -151,6 +152,48 @@ data class EmbyItem(
             ).joinToString(" · ").ifBlank { null }
             else -> year?.toString()
         }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("Id", id)
+        put("Name", name)
+        put("Type", type)
+        put("IsFolder", isFolder)
+        overview?.let { put("Overview", it) }
+        year?.let { put("ProductionYear", it) }
+        runTimeTicks?.let { put("RunTimeTicks", it) }
+        videoType?.let { put("VideoType", it) }
+        isoType?.let { put("IsoType", it) }
+        path?.let { put("Path", it) }
+        collectionType?.let { put("CollectionType", it) }
+        seriesName?.let { put("SeriesName", it) }
+        indexNumber?.let { put("IndexNumber", it) }
+        parentIndexNumber?.let { put("ParentIndexNumber", it) }
+        seriesId?.let { put("SeriesId", it) }
+        seriesPrimaryTag?.let { put("SeriesPrimaryImageTag", it) }
+        parentBackdropItemId?.let { put("ParentBackdropItemId", it) }
+        parentBackdropTag?.let { put("ParentBackdropImageTags", JSONArray().put(it)) }
+        parentThumbItemId?.let { put("ParentThumbItemId", it) }
+        parentThumbTag?.let { put("ParentThumbImageTag", it) }
+        if (genres.isNotEmpty()) put("Genres", JSONArray(genres))
+        officialRating?.let { put("OfficialRating", it) }
+        premiereDate?.let { put("PremiereDate", it) }
+        communityRating?.let { put("CommunityRating", it) }
+        if (primaryTag != null || thumbTag != null || logoTag != null) {
+            put("ImageTags", JSONObject().apply {
+                primaryTag?.let { put("Primary", it) }
+                thumbTag?.let { put("Thumb", it) }
+                logoTag?.let { put("Logo", it) }
+            })
+        }
+        backdropTag?.let { put("BackdropImageTags", JSONArray().put(it)) }
+        if (resumeMs > 0L || played || favorite) {
+            put("UserData", JSONObject().apply {
+                put("PlaybackPositionTicks", resumeMs * 10_000L)
+                put("Played", played)
+                put("IsFavorite", favorite)
+            })
+        }
+    }
 
     companion object {
         fun from(o: JSONObject) = EmbyItem(

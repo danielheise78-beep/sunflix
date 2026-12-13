@@ -47,29 +47,41 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
+import com.example.sunflix.data.PlaybackQueue
+import com.example.sunflix.data.SearchPlaylistStore
 import com.example.sunflix.data.SortOption
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> Unit)? = null) {
-    var query by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val saved = remember(client.baseUrl, client.userId) { SearchPlaylistStore.load(context, client, "search") }
+    var query by remember { mutableStateOf(saved?.query ?: "") }
     var sort by remember { mutableStateOf(SortOption.Name) }
     var descending by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Load<List<EmbyItem>>?>(null) }
+    var result by remember {
+        mutableStateOf<Load<List<EmbyItem>>?>(saved?.takeIf { it.items.isNotEmpty() }?.let { Load.Ok(it.items) })
+    }
+    var skipInitialAutoSearch by remember(client.baseUrl, client.userId) { mutableStateOf(saved != null) }
     var voiceResult by remember { mutableStateOf<VoiceResult?>(null) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(query, sort, descending) {
+        if (skipInitialAutoSearch) { skipInitialAutoSearch = false; return@LaunchedEffect }
         if (query.isBlank()) { result = null; return@LaunchedEffect }
         delay(350) // erst suchen, wenn kurz nicht getippt wird
         result = Load.Loading
         result = try {
-            Load.Ok(client.search(query.trim(), sort, descending))
+            val found = client.search(query.trim(), sort, descending)
+            if (found.isNotEmpty()) {
+                SearchPlaylistStore.save(context, client, "search", query.trim(), found)
+                PlaybackQueue.set(found)
+            }
+            Load.Ok(found)
         } catch (e: Exception) {
             Load.Err(e.message ?: "Suche fehlgeschlagen")
         }
@@ -87,6 +99,14 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                     is VoiceResult.Played -> { voiceStatus = "▶ Spiele ${r.title}" }
                     is VoiceResult.Open -> { voiceStatus = null; onOpen(r.item) }
                     is VoiceResult.Search -> { voiceStatus = null; query = r.query }
+                    is VoiceResult.Results -> {
+                        voiceStatus = null
+                        voiceResult = r
+                        if (r.items.isNotEmpty()) {
+                            SearchPlaylistStore.save(context, client, "search", spoken, r.items)
+                            PlaybackQueue.set(r.items)
+                        }
+                    }
                     else -> { voiceStatus = null; voiceResult = r }
                 }
             } catch (e: Exception) {
@@ -140,7 +160,21 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
         when (val v = voiceResult) {
             is VoiceResult.Results -> {
                 VoiceHeading("🎙 ${v.heading}", "${v.items.size} Treffer") { voiceResult = null }
-                ItemGrid(v.items, client, onOpen)
+                SearchPlaylistRow(
+                    items = v.items,
+                    client = client,
+                    onClear = {
+                        SearchPlaylistStore.clear(context, client, "search")
+                        PlaybackQueue.clear()
+                        voiceResult = null
+                        result = null
+                        query = ""
+                    }
+                )
+                ItemGrid(v.items, client) { item ->
+                    PlaybackQueue.set(v.items, item.id)
+                    onOpen(item)
+                }
             }
             is VoiceResult.Scenes -> {
                 VoiceHeading("🎬 „${v.heading}“", if (v.results.isEmpty()) "nichts gefunden" else "${v.results.size} Titel") { voiceResult = null }
@@ -166,6 +200,16 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                                 }
                             },
                             onToggleDirection = { descending = !descending }
+                        )
+                        SearchPlaylistRow(
+                            items = state.valueOrNull.orEmpty(),
+                            client = client,
+                            onClear = {
+                                SearchPlaylistStore.clear(context, client, "search")
+                                PlaybackQueue.clear()
+                                result = null
+                                query = ""
+                            }
                         )
                     }
                     LoadView(state) { list ->
@@ -203,7 +247,17 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                             if (list.isNotEmpty()) {
                                 items(list.size, key = { list[it].id }) { idx ->
                                     val item = list[idx]
-                                    PosterCard(item, client, onClick = { onOpen(item) }, width = null, modifier = Modifier, wide = wide)
+                                    PosterCard(
+                                        item,
+                                        client,
+                                        onClick = {
+                                            PlaybackQueue.set(list, item.id)
+                                            onOpen(item)
+                                        },
+                                        width = null,
+                                        modifier = Modifier,
+                                        wide = wide
+                                    )
                                 }
                             }
                         }

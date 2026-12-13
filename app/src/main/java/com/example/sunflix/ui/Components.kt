@@ -582,3 +582,52 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
 
 /** Läuft unabhängig von der Oberfläche weiter (Schnellmenü-Aktionen). */
 private val QuickMenuScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+/** Kompakter Wiedergabelisten-Streifen für Suchergebnisse (Alle abspielen, Zufällig, Leeren). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun SearchPlaylistRow(
+    items: List<EmbyItem>,
+    client: EmbyClient,
+    onClear: () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val playable = remember(items) { items.filter { !it.isFolder && it.type != "Series" } }
+    if (playable.isEmpty() && items.isEmpty()) return
+    val tv = isTvDevice()
+    val hPad = if (tv || isWideLayout()) 24.dp else 16.dp
+    LazyRow(
+        modifier = if (tv) Modifier.focusRestorer() else Modifier,
+        contentPadding = PaddingValues(horizontal = hPad, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (playable.isNotEmpty()) {
+            item(key = "play_all") {
+                PillButton(
+                    text = "▶ Alle abspielen",
+                    primary = true,
+                    onClick = {
+                        com.example.sunflix.data.PlaybackQueue.set(playable, playable.first().id)
+                        com.example.sunflix.player.Playback.play(context, client, playable.first())
+                    }
+                )
+            }
+            if (playable.size > 1) {
+                item(key = "shuffle") {
+                    PillButton(
+                        text = "🔀 Zufällig",
+                        onClick = {
+                            val shuffled = playable.shuffled()
+                            com.example.sunflix.data.PlaybackQueue.set(shuffled, shuffled.first().id)
+                            com.example.sunflix.player.Playback.play(context, client, shuffled.first())
+                        }
+                    )
+                }
+            }
+        }
+        item(key = "clear") {
+            PillButton(text = "✕", onClick = onClear)
+        }
+    }
+}
