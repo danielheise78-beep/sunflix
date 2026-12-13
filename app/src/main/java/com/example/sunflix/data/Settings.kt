@@ -197,6 +197,30 @@ class Settings(context: Context) {
         get() = prefs.getString("aiModel", DEFAULT_MODEL) ?: DEFAULT_MODEL
         set(v) = prefs.edit { putString("aiModel", v.trim().ifBlank { DEFAULT_MODEL }) }
 
+    fun sortFor(folderId: String): SortOption =
+        runCatching { SortOption.valueOf(prefs.getString("sort_$folderId", null) ?: sort.name) }.getOrDefault(sort)
+
+    fun setSortFor(folderId: String, option: SortOption) {
+        sort = option
+        prefs.edit { putString("sort_$folderId", option.name) }
+    }
+
+    fun sortDescendingFor(folderId: String): Boolean =
+        if (prefs.contains("sortDesc_$folderId")) prefs.getBoolean("sortDesc_$folderId", sortDescending) else sortDescending
+
+    fun setSortDescendingFor(folderId: String, desc: Boolean) {
+        sortDescending = desc
+        prefs.edit { putBoolean("sortDesc_$folderId", desc) }
+    }
+
+    fun unwatchedFor(folderId: String): Boolean =
+        if (prefs.contains("unwatched_$folderId")) prefs.getBoolean("unwatched_$folderId", unwatchedOnly) else unwatchedOnly
+
+    fun setUnwatchedFor(folderId: String, unwatched: Boolean) {
+        unwatchedOnly = unwatched
+        prefs.edit { putBoolean("unwatched_$folderId", unwatched) }
+    }
+
     companion object {
         const val DEFAULT_MODEL = "google/gemini-2.5-flash"
 

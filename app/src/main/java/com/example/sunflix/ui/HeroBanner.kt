@@ -75,12 +75,12 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Verläufe für Lesbarkeit
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night), startY = 60f)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Night.copy(alpha = 0.75f), Color.Transparent))))
+                // Verläufe für edle Kinokontraste und gestochen scharfe Lesbarkeit
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 0.72f to Night.copy(alpha = 0.65f), 1f to Night)))
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Night.copy(alpha = 0.86f), 0.52f to Night.copy(alpha = 0.36f), 1f to Color.Transparent)))
 
                 Column(
-                    Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 10.dp).widthIn(max = 520.dp)
+                    Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 14.dp).widthIn(max = 540.dp)
                 ) {
                     // Logo-Bild, wenn Emby eins hat – sonst großer Titel
                     if (item.logoTag != null) {
@@ -127,15 +127,22 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                 }
             }
         }
-        // Punkte unten rechts
+        // Punkte unten rechts in dezenter Glas-Kapsel
         Row(
-            Modifier.align(Alignment.BottomEnd).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.48f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.indices.forEach { i ->
+                val active = i == index % items.size
                 Box(
-                    Modifier.size(if (i == index % items.size) 9.dp else 6.dp).clip(CircleShape)
-                        .background(if (i == index % items.size) SunYellow else Color.White.copy(alpha = 0.5f))
+                    Modifier.size(if (active) 8.dp else 5.dp).clip(CircleShape)
+                        .background(if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.45f))
                 )
             }
         }

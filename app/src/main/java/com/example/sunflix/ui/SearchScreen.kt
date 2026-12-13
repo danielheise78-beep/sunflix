@@ -47,12 +47,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
+import com.example.sunflix.data.SortOption
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> Unit)? = null) {
     var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(SortOption.Name) }
+    var descending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Load<List<EmbyItem>>?>(null) }
     var voiceResult by remember { mutableStateOf<VoiceResult?>(null) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
@@ -61,12 +64,12 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, sort, descending) {
         if (query.isBlank()) { result = null; return@LaunchedEffect }
-        delay(400) // erst suchen, wenn kurz nicht getippt wird
+        delay(350) // erst suchen, wenn kurz nicht getippt wird
         result = Load.Loading
         result = try {
-            Load.Ok(client.search(query.trim()))
+            Load.Ok(client.search(query.trim(), sort, descending))
         } catch (e: Exception) {
             Load.Err(e.message ?: "Suche fehlgeschlagen")
         }
@@ -102,7 +105,8 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "Suche", onBack = onBack)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val hPad = if (isTvDevice() || isWideLayout()) 24.dp else 16.dp
+        Row(Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SunflixTextField(
                 value = query,
                 onValueChange = { query = it; voiceResult = null; voiceStatus = null },
@@ -149,13 +153,39 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
             else -> when {
                 query.isBlank() && !VoiceState.listening && voiceStatus == null -> VoiceExamples(onPick = { understand(it) })
                 else -> result?.let { state ->
+                    if (state.valueOrNull?.isNotEmpty() == true) {
+                        SortPillsBar(
+                            sort = sort,
+                            descending = descending,
+                            onSort = { option ->
+                                if (option == sort) {
+                                    if (option != SortOption.Random) descending = !descending
+                                } else {
+                                    sort = option
+                                    descending = option.defaultDescending
+                                }
+                            },
+                            onToggleDirection = { descending = !descending }
+                        )
+                    }
                     LoadView(state) { list ->
+                        val tv = isTvDevice()
                         val wide = remember(list) { list.count { it.isWide } > list.size / 2 }
                         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (wide) 190.dp else 112.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(
+                                when {
+                                    wide && tv -> 224.dp
+                                    wide -> 190.dp
+                                    tv -> 136.dp
+                                    else -> 112.dp
+                                }
+                            ),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = if (tv) 28.dp else 16.dp,
+                                vertical = 12.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (list.isEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
@@ -166,7 +196,7 @@ fun SearchScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: (() -> 
                                     SeerrSuggestions(query.trim(), onOpenLibraryItem = { id -> onOpen(client.stub(id)) }, hideAvailable = list.isNotEmpty())
                                     YouTubeSearchSection(query.trim())
                                     if (list.isNotEmpty()) {
-                                        Text("In deiner Sammlung", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                                        Text("In deiner Sammlung (${list.size})", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }

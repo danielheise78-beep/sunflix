@@ -87,9 +87,9 @@ fun DetailHero(client: EmbyClient, item: EmbyItem, content: @Composable ColumnSc
                     if (backdrop != null) AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     TrailerBackdrop(client, item, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                        0f to bg, 0.35f to bg.copy(alpha = 0.6f), 1f to Color.Transparent)))
+                        0f to bg, 0.25f to bg.copy(alpha = 0.86f), 0.55f to bg.copy(alpha = 0.35f), 1f to Color.Transparent)))
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        0.55f to Color.Transparent, 1f to bg)))
+                        0.5f to Color.Transparent, 0.85f to bg.copy(alpha = 0.7f), 1f to bg)))
                 }
             }
             Column(
@@ -133,40 +133,42 @@ fun PillButton(
     modifier: Modifier = Modifier,
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(10.dp)
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, label = "pill")
     val skin = com.example.sunflix.ui.theme.SkinState.current
-    // „Modern“: dunkles Glas mit dünnem grauen Rand, Fokus = blauer Rahmen; sonst weiß bei Fokus
+    // „Modern“: dunkles Glas mit dünnem grauen Rand, Fokus = blauer Rahmen; sonst edles Satin-Glas
     val bg = when {
         skin.glass && focused -> if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f)
         focused -> Color.White
         primary -> MaterialTheme.colorScheme.primary
         skin.glass -> Color.Black.copy(alpha = 0.45f)
-        else -> Color.White.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
     }
     val fg = when {
         skin.glass -> Color.White
         focused -> Color(0xFF101013)
         primary -> MaterialTheme.colorScheme.onPrimary
-        else -> Color.White
+        else -> Color.White.copy(alpha = 0.94f)
     }
     val borderColor = when {
         skin.glass && focused -> skin.focus ?: Color.White
+        focused -> skin.focus ?: Color.White
+        primary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
         skin.glass -> Color.White.copy(alpha = 0.28f)
-        else -> Color.Transparent
+        else -> Color.White.copy(alpha = 0.14f)
     }
     Box(
         modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .heightIn(min = 34.dp)
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(bg)
-            .border(if (skin.glass) (if (focused) 2.dp else 1.dp) else 0.dp, borderColor, shape)
+            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 15.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -183,8 +185,10 @@ fun PillButton(
 @Composable
 fun BackOverlay(onBack: () -> Unit) {
     Box(
-        Modifier.statusBarsPadding().padding(10.dp).size(34.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f)).tvFocus(CircleShape).clickable(onClick = onBack),
+        Modifier.statusBarsPadding().padding(12.dp).size(36.dp).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .tvFocus(CircleShape).clickable(onClick = onBack),
         contentAlignment = Alignment.Center
     ) { Text("←", color = Color.White, style = MaterialTheme.typography.titleMedium) }
 }

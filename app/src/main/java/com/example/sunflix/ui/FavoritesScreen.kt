@@ -15,24 +15,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 import com.example.sunflix.data.Person
+import com.example.sunflix.data.SortOption
 
-/** Reiter „Favoriten“: alles, was auf dem Server als Favorit markiert ist – immer aktuell. */
+/** Reiter „Favoriten“: alles, was auf dem Server als Favorit markiert ist – mit voller Sortierung. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (Person) -> Unit, onBack: (() -> Unit)? = null) {
     val refresh = rememberResumeCounter()
     var filter by rememberSaveable { mutableStateOf("all") }
-    var sort by rememberSaveable { mutableStateOf("name") }
-    val items by rememberCachedLoad(client, refresh, sort, cached = {
-        client.offline().favoritesAll(if (sort == "name") "SortName" else "DateCreated,SortName", sort != "name")
+    var sort by remember { mutableStateOf(SortOption.DateAdded) }
+    var descending by rememberSaveable { mutableStateOf(true) }
+
+    val items by rememberCachedLoad(client, refresh, sort, descending, cached = {
+        client.offline().favoritesAll(sort.apiValue, descending)
     }) {
-        client.favoritesAll(if (sort == "name") "SortName" else "DateCreated,SortName", sort != "name")
+        client.favoritesAll(sort.apiValue, descending)
     }
     val people by rememberLoad(client, refresh) { client.favoritePeople() }
+
+    val tv = isTvDevice()
+    val hPad = if (tv || isWideLayout()) 24.dp else 16.dp
 
     Column(Modifier.fillMaxSize()) {
         TopBar("⭐ Favoriten", onBack = onBack)
@@ -49,13 +57,15 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
             f to c
         }
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            modifier = if (tv) Modifier.focusRestorer() else Modifier,
+            contentPadding = PaddingValues(horizontal = hPad, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(filters, key = { it.first }) { (k, label) ->
                 val n = if (k == "all") all.size else counts[k] ?: 0
                 FilterChip(
-                    selected = filter == k, onClick = { filter = k },
+                    selected = filter == k,
+                    onClick = { filter = k },
                     label = { Text("$label ($n)") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -64,15 +74,20 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
                     modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
                 )
             }
-            item(key = "sort") {
-                FilterChip(
-                    selected = false,
-                    onClick = { sort = if (sort == "name") "added" else "name" },
-                    label = { Text(if (sort == "name") "↕ A–Z" else "↕ Neueste") },
-                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp))
-                )
-            }
         }
+        SortPillsBar(
+            sort = sort,
+            descending = descending,
+            onSort = { option ->
+                if (option == sort) {
+                    if (option != SortOption.Random) descending = !descending
+                } else {
+                    sort = option
+                    descending = option.defaultDescending
+                }
+            },
+            onToggleDirection = { descending = !descending }
+        )
         LoadView(items) { _ ->
             val shown = remember(all, filter) { if (filter == "all") all else all.filter { it.type == filter } }
             val favPeople = people.valueOrNull.orEmpty()
@@ -86,10 +101,10 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
                 return@LoadView
             }
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(112.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                columns = GridCells.Adaptive(if (tv) 136.dp else 112.dp),
+                contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 // Lieblings-Schauspieler oben
@@ -101,6 +116,7 @@ fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (P
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(favPeople, key = { it.id }) { p -> PersonChip(client, p) { onPerson(p) } }
                             }
+                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 }

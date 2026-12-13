@@ -301,6 +301,10 @@ class EmbyClient(
             else -> null
         }
 
+    /** true für alle Bibliotheks- und Sammlungs-Reiter, in denen Filme/Serien sortiert werden dürfen. */
+    fun isSortableFolder(type: String?, collectionType: String?): Boolean =
+        libraryTypes(type, collectionType) != null || type == "BoxSet"
+
     suspend fun browse(
         parentId: String,
         type: String?,
@@ -309,11 +313,13 @@ class EmbyClient(
         descending: Boolean = false,
         unwatchedOnly: Boolean = false,
     ): List<EmbyItem> {
-        val include = libraryTypes(type, collectionType) ?: return children(parentId)
+        val include = libraryTypes(type, collectionType)
+        if (include == null && type != "BoxSet") return children(parentId)
         return parseItems(
             call(
                 "GET",
-                "/Users/$userId/Items?ParentId=$parentId&Recursive=true&IncludeItemTypes=$include" +
+                "/Users/$userId/Items?ParentId=$parentId" +
+                    (if (include != null) "&Recursive=true&IncludeItemTypes=$include" else "") +
                     "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" +
                     (if (unwatchedOnly) "&Filters=IsUnplayed" else "") +
                     "&Fields=$FIELDS"
@@ -572,22 +578,28 @@ class EmbyClient(
             )
         )
 
-    suspend fun search(query: String): List<EmbyItem> =
+    suspend fun search(query: String, sort: SortOption? = null, descending: Boolean = false): List<EmbyItem> =
         parseItems(
             call(
                 "GET",
                 "/Users/$userId/Items?SearchTerm=${enc(query)}&Recursive=true&Limit=60" +
-                    "&IncludeItemTypes=Movie,Series,Episode&Fields=$FIELDS"
+                    "&IncludeItemTypes=Movie,Series,Episode" +
+                    (sort?.let { "&SortBy=${it.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" } ?: "") +
+                    "&Fields=$FIELDS"
             )
         )
 
-    /** Alle Filme und Serien mit dieser Person aus der eigenen Sammlung (neueste zuerst). */
-    suspend fun personItems(personId: String): List<EmbyItem> =
+    /** Alle Filme und Serien mit dieser Person aus der eigenen Sammlung. */
+    suspend fun personItems(
+        personId: String,
+        sort: SortOption = SortOption.Year,
+        descending: Boolean = true,
+    ): List<EmbyItem> =
         parseItems(
             call(
                 "GET",
                 "/Users/$userId/Items?PersonIds=$personId&Recursive=true&IncludeItemTypes=Movie,Series" +
-                    "&SortBy=ProductionYear,SortName&SortOrder=Descending&Fields=$FIELDS"
+                    "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}&Fields=$FIELDS"
             )
         )
 
@@ -655,9 +667,10 @@ class EmbyClient(
 enum class SortOption(val label: String, val apiValue: String, val defaultDescending: Boolean) {
     Name("Name", "SortName", false),
     DateAdded("Hinzugefügt", "DateCreated,SortName", true),
-    Year("Erscheinungsjahr", "ProductionYear,PremiereDate,SortName", true),
-    Rating("Bewertung", "CommunityRating,SortName", true),
+    Year("Jahr", "ProductionYear,PremiereDate,SortName", true),
+    LastEpisodeAdded("Letzte Folge hinzugefügt", "DateLastContentAdded,DateCreated,SortName", true),
     Runtime("Laufzeit", "Runtime,SortName", false),
+    Rating("Bewertung", "CommunityRating,SortName", true),
     DatePlayed("Zuletzt gesehen", "DatePlayed,SortName", true),
     PlayCount("Wiedergaben", "PlayCount,SortName", true),
     Random("Zufällig", "Random", false),

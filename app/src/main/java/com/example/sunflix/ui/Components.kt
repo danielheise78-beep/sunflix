@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -199,30 +201,43 @@ fun TopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            TextButton(onClick = onBack, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
-                Text("←", fontSize = 22.sp, color = Color0White)
+    val wide = isWideLayout()
+    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
+                        .border(1.dp, Color0White.copy(alpha = 0.14f), CircleShape)
+                        .tvFocus(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("←", fontSize = 18.sp, color = Color0White, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(12.dp))
             }
-        } else {
-            Spacer(Modifier.width(8.dp))
+            if (onBack == null && title == "Sunflix") {
+                SunflixWordmark()
+                Spacer(Modifier.width(14.dp))
+                ClockText()
+            } else Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.weight(1f))
+            actions()
         }
-        if (onBack == null && title == "Sunflix") {
-            SunflixWordmark()
-            Spacer(Modifier.width(12.dp))
-            ClockText()
-        } else Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        Spacer(Modifier.weight(1f))
-        actions()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color0White.copy(alpha = 0.06f)))
     }
 }
 
@@ -241,9 +256,13 @@ fun ClockText(modifier: Modifier = Modifier) {
     val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("EE dd.MM. · HH:mm", java.util.Locale.GERMANY) }
     Text(
         now.format(fmt),
-        modifier,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f))
+            .border(1.dp, Color0White.copy(alpha = 0.10f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
         maxLines = 1
     )
 }
@@ -261,12 +280,27 @@ fun SunflixWordmark() {
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 8.dp)
-    )
+    val tv = isTvDevice()
+    Row(
+        Modifier.padding(start = if (tv) 28.dp else 16.dp, end = if (tv) 28.dp else 16.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp,
+            color = Color0White
+        )
+    }
 }
 
 // ---------- Cover ----------
@@ -324,14 +358,14 @@ fun PosterCard(
                 .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .graphicsLayer {
                     scaleX = scale; scaleY = scale
-                    shadowElevation = if (focused) 18f else 0f
-                    shape = RoundedCornerShape(8.dp); clip = true
+                    shadowElevation = if (focused) 22f else 6f
+                    shape = RoundedCornerShape(10.dp); clip = true
                 }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(
-                    if (focused) (if (skinFocus != null) 2.dp else 3.dp) else 0.dp,
-                    if (focused) (skinFocus ?: Color0White) else androidx.compose.ui.graphics.Color.Transparent,
-                    RoundedCornerShape(8.dp)
+                    if (focused) (if (skinFocus != null) 2.dp else 3.dp) else 1.dp,
+                    if (focused) (skinFocus ?: Color0White) else Color0White.copy(alpha = 0.08f),
+                    RoundedCornerShape(10.dp)
                 )
         ) {
             // Name liegt immer darunter – sichtbar, solange kein Bild da ist oder es fehlt
@@ -353,17 +387,19 @@ fun PosterCard(
                     "✓",
                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(SunYellow)
+                        .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 6.dp, vertical = 1.dp),
-                    color = Night, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                    color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold
                 )
             }
             val total = item.runTimeTicks?.div(10_000) ?: 0L
             if (item.resumeMs > 0 && total > 0) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color0White.copy(alpha = 0.3f))) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(12.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, Night.copy(alpha = 0.78f)))))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color0White.copy(alpha = 0.25f))) {
                     Box(
                         Modifier.fillMaxWidth((item.resumeMs.toFloat() / total).coerceIn(0.02f, 1f)).height(4.dp)
-                            .background(SunYellow)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
@@ -371,8 +407,8 @@ fun PosterCard(
         Text(
             item.name,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
-            color = if (focused) Color0White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            color = if (focused) Color0White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp)

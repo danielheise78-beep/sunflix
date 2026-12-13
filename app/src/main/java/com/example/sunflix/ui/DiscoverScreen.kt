@@ -79,14 +79,16 @@ fun DiscoverScreen(onOpenLibraryItem: (String) -> Unit, onNavigate: (DiscoverTar
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "🧭 Entdecken", onBack = null)
         if (seerr == null) {
-            val navBtn = Modifier.tvFocus(RoundedCornerShape(20.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "req") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }, modifier = navBtn) { Text("📋 Anfragen") } }
-                item(key = "wish") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }, modifier = navBtn) { Text("🤖 KI-Wunschliste") } }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = if (isTvDevice()) 28.dp else 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "req") { PillButton("📋 Anfragen", { onNavigate(DiscoverTarget.Requests) }) }
+                item(key = "wish") { PillButton("🤖 KI-Wunschliste", { onNavigate(DiscoverTarget.Wishlist) }) }
                 if (com.example.sunflix.data.AdminState.isAdmin) {
-                    item(key = "dl") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }, modifier = navBtn) { Text("📥 SABnzbd") } }
-                    item(key = "cal") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }, modifier = navBtn) { Text("📅 Kalender") } }
-                    item(key = "sto") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }, modifier = navBtn) { Text("💾 Speicher") } }
+                    item(key = "dl") { PillButton("📥 SABnzbd", { onNavigate(DiscoverTarget.Downloads) }) }
+                    item(key = "cal") { PillButton("📅 Kalender", { onNavigate(DiscoverTarget.Calendar) }) }
+                    item(key = "sto") { PillButton("💾 Speicher", { onNavigate(DiscoverTarget.Storage) }) }
                 }
             }
             Text(
@@ -108,17 +110,16 @@ fun DiscoverScreen(onOpenLibraryItem: (String) -> Unit, onNavigate: (DiscoverTar
         val firstError = listOf(trending, movies, series, upcoming).filterIsInstance<Load.Err>().firstOrNull()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "nav") {
-                val navBtn = Modifier.tvFocus(RoundedCornerShape(20.dp))
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = if (isTvDevice()) 28.dp else 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = if (isTvDevice()) 28.dp else 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item(key = "req") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Requests) }, modifier = navBtn) { Text("📋 Anfragen") } }
-                    item(key = "wish") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Wishlist) }, modifier = navBtn) { Text("🤖 KI-Wunschliste") } }
+                    item(key = "req") { PillButton("📋 Anfragen", { onNavigate(DiscoverTarget.Requests) }) }
+                    item(key = "wish") { PillButton("🤖 KI-Wunschliste", { onNavigate(DiscoverTarget.Wishlist) }) }
                     if (com.example.sunflix.data.AdminState.isAdmin) {
-                        item(key = "dl") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Downloads) }, modifier = navBtn) { Text("📥 SABnzbd") } }
-                        item(key = "cal") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Calendar) }, modifier = navBtn) { Text("📅 Kalender") } }
-                        item(key = "sto") { OutlinedButton(onClick = { onNavigate(DiscoverTarget.Storage) }, modifier = navBtn) { Text("💾 Speicher") } }
+                        item(key = "dl") { PillButton("📥 SABnzbd", { onNavigate(DiscoverTarget.Downloads) }) }
+                        item(key = "cal") { PillButton("📅 Kalender", { onNavigate(DiscoverTarget.Calendar) }) }
+                        item(key = "sto") { PillButton("💾 Speicher", { onNavigate(DiscoverTarget.Storage) }) }
                     }
                 }
             }

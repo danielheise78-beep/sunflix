@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -369,16 +370,19 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         }
     } else if (sideRail) Row(Modifier.fillMaxSize()) {
         SideRail(visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary)
+        Box(Modifier.fillMaxHeight().width(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)))
         screens(Modifier.weight(1f).fillMaxHeight())
     } else Column(Modifier.fillMaxSize()) {
         screens(Modifier.weight(1f).fillMaxWidth())
-        // Schmale Reiterleiste (statt der hohen Material-Leiste)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)))
+        // Schmale, edle Reiterleiste unten
         Row(
             Modifier
                 .fillMaxWidth()
                 .background(NightSurface)
                 .navigationBarsPadding()
-                .height(52.dp)
+                .height(56.dp)
+                .padding(horizontal = 4.dp)
         ) {
             visibleTabs.forEach { t ->
                 val selected = activeTab == t
@@ -386,7 +390,12 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
+                            androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                        )
+                        .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                         .clickable { tabClick(t) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -396,7 +405,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                         t.label,
                         fontSize = 10.sp,
                         maxLines = 1,
-                        color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                     )
                 }
@@ -432,22 +441,27 @@ private fun RailEntry(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    val accent = MaterialTheme.colorScheme.primary
     Row(
         modifier.fillMaxWidth()
-            .tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .tvFocus(shape)
             .clickable(onClick = onClick)
-            .background(
-                if (selected) SunYellow.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent,
-                androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-            )
+            .background(if (selected) accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .border(1.dp, if (selected) accent.copy(alpha = 0.40f) else androidx.compose.ui.graphics.Color.Transparent, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(icon, fontSize = 18.sp)
         Spacer(Modifier.width(12.dp))
-        Text(label, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            color = if (selected) SunYellow else MaterialTheme.colorScheme.onSurface,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        Text(
+            label,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }
 

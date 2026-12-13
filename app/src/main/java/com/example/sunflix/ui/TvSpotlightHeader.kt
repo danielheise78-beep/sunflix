@@ -54,12 +54,12 @@ fun TvSpotlightHeader(client: EmbyClient, fallback: EmbyItem?, actions: @Composa
             if (it != null) SpotlightContent(client, it)
         }
         // Oben links: Logo mit Datum und Uhrzeit
-        Row(Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             SunflixWordmark()
             androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 14.dp))
             ClockText()
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 20.dp)) { actions() }
+        Row(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 24.dp)) { actions() }
     }
 }
 
@@ -70,13 +70,13 @@ private fun SpotlightContent(client: EmbyClient, item: EmbyItem) {
     val maxH = if (widthPx >= 2400) 1440 else 1080
     val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, maxH) }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(0.7f).align(Alignment.TopEnd)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(0.72f).align(Alignment.TopEnd)) {
             if (backdrop != null) AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.4f to bg.copy(alpha = 0.55f), 1f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to bg)))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.28f to bg.copy(alpha = 0.72f), 0.65f to bg.copy(alpha = 0.2f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.85f to bg.copy(alpha = 0.75f), 1f to bg)))
         }
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 6.dp).widthIn(max = 600.dp)
+            Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 10.dp).widthIn(max = 620.dp)
         ) {
             if (item.type == "Episode" && item.seriesName != null) {
                 Text(item.seriesName!!, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

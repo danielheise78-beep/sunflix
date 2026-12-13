@@ -215,7 +215,7 @@ private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
     val tv = isTvDevice()
     androidx.compose.foundation.lazy.LazyRow(
         modifier = if (tv) Modifier.focusRestorer() else Modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 12.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
     ) {
         items(libs.size, key = { libs[it].id }) { i ->
