@@ -361,7 +361,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
             }
         }
         Box(Modifier.fillMaxSize()) {
-            screens(Modifier.fillMaxSize().padding(start = 16.dp).focusRequester(contentFocus).focusGroup())
+            screens(Modifier.fillMaxSize().padding(start = 20.dp).focusRequester(contentFocus).focusGroup())
             TvRail(
                 visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary,
                 onExitRail = { moveToContentTick++ },

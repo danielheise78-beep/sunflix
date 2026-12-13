@@ -50,15 +50,24 @@ object Playback {
         }
         scope.launch {
             try {
+                val settings = Settings(context)
                 val source = client.mediaSource(item.id)
+                val pref = settings.audioPrefFor(item.id, item.seriesId)
+                val chosenTrack = pickTrack(source, pref)
+                val effectiveSource = chosenTrack?.let { source?.withTrack(it) } ?: source
                 // Externe Text-Untertitel (z. B. .srt neben der Datei) – sonst sieht ExoPlayer sie nicht
                 val external = runCatching { client.subtitleTracks(item.id) }.getOrDefault(emptyList())
                     .filter { it.external }
                     .map { "${client.subtitleUrl(item.id, it)}|${it.language ?: ""}|${it.title}" }
                 // Qualität (Automatisch misst die Verbindung) und Format-Prüfung
-                val bitrate = com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source)
-                val verdict = com.example.sunflix.data.CodecSupport.check(context, source)
-                start(context, client, item, startMs, source, ArrayList(external), bitrate, verdict)
+                val bitrate = com.example.sunflix.data.NetSpeed.bitrateFor(context, client, effectiveSource)
+                val verdict = com.example.sunflix.data.CodecSupport.check(context, effectiveSource)
+                start(
+                    context, client, item, startMs, effectiveSource, ArrayList(external), bitrate, verdict,
+                    audioStreamIndex = chosenTrack?.streamIndex ?: pref?.streamIndex,
+                    audioOrdinal = chosenTrack?.audioOrdinal ?: pref?.audioOrdinal ?: -1,
+                    audioLang = chosenTrack?.language ?: pref?.language,
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -94,40 +103,52 @@ object Playback {
         }
     }
 
+    private fun pickTrack(source: MediaSourceInfo?, pref: Settings.AudioTrackPref?): com.example.sunflix.data.AudioTrackInfo? {
+        if (pref == null || source == null || source.audioTracks.isEmpty()) return null
+        return source.audioTracks.firstOrNull { it.streamIndex == pref.streamIndex }
+            ?: source.audioTracks.firstOrNull { it.audioOrdinal == pref.audioOrdinal && (pref.language == null || it.language == pref.language) }
+            ?: pref.language?.let { lang -> source.audioTracks.firstOrNull { it.language.equals(lang, true) } }
+            ?: source.audioTracks.getOrNull(pref.audioOrdinal)
+    }
+
     private fun start(
         context: Context, client: EmbyClient, item: EmbyItem, startMs: Long, source: MediaSourceInfo?,
         externalSubs: ArrayList<String> = arrayListOf(),
         bitrate: Int = Settings(context).maxBitrate.coerceAtLeast(0),
         verdict: com.example.sunflix.data.CodecSupport.Verdict? = null,
+        audioStreamIndex: Int? = null,
+        audioOrdinal: Int = -1,
+        audioLang: String? = null,
     ) {
         val settings = Settings(context)
         val direct = client.directStreamUrl(item, source)
+        val hls = client.hlsUrl(item, bitrate.takeIf { it > 0 } ?: 10_000_000, source, audioStreamIndex = audioStreamIndex)
         val intent = when {
             // VIDEO_TS-/BDMV-Ordner → Server wandelt den Hauptfilm um
             item.isDiscFolder -> {
                 Toast.makeText(context, "Menüs nur bei ISO – Hauptfilm wird abgespielt", Toast.LENGTH_LONG).show()
                 VideoPlayerActivity.intent(
-                    context, client.hlsUrl(item, bitrate.takeIf { it > 0 } ?: 20_000_000, source), item.name,
-                    startMs = startMs, itemId = item.id
+                    context, client.hlsUrl(item, bitrate.takeIf { it > 0 } ?: 20_000_000, source, audioStreamIndex = audioStreamIndex), item.name,
+                    startMs = startMs, itemId = item.id, audioOrdinal = audioOrdinal, audioLang = audioLang
                 )
             }
             // Format kann dieses Gerät nicht → VLC-Engine (dekodiert per Software)
             settings.player == "auto" && bitrate == 0 && verdict?.direct == false -> {
                 Toast.makeText(context, "${verdict.reason} – spiele mit VLC-Engine", Toast.LENGTH_LONG).show()
-                VlcPlayerActivity.intent(context, direct, item.name, discMode = false, startMs = startMs, itemId = item.id)
+                VlcPlayerActivity.intent(context, direct, item.name, discMode = false, startMs = startMs, itemId = item.id, audioOrdinal = audioOrdinal, audioLang = audioLang)
             }
             // Einstellung „immer VLC“
             settings.player == "vlc" && bitrate == 0 ->
-                VlcPlayerActivity.intent(context, direct, item.name, discMode = false, startMs = startMs, itemId = item.id)
+                VlcPlayerActivity.intent(context, direct, item.name, discMode = false, startMs = startMs, itemId = item.id, audioOrdinal = audioOrdinal, audioLang = audioLang)
             // Begrenzte Qualität → vom Server umwandeln lassen
             bitrate > 0 -> VideoPlayerActivity.intent(
-                context, client.hlsUrl(item, bitrate, source), item.name,
-                startMs = startMs, itemId = item.id, vlcUrl = direct
+                context, client.hlsUrl(item, bitrate, source, audioStreamIndex = audioStreamIndex), item.name,
+                startMs = startMs, itemId = item.id, vlcUrl = direct, audioOrdinal = audioOrdinal, audioLang = audioLang
             )
             // Normale Datei → direkt; bei Fehler automatisch umgewandelter Stream, dann VLC anbieten
             else -> VideoPlayerActivity.intent(
-                context, direct, item.name, client.hlsUrl(item, source = source),
-                startMs, item.id, vlcUrl = direct
+                context, direct, item.name, hls,
+                startMs, item.id, vlcUrl = direct, audioOrdinal = audioOrdinal, audioLang = audioLang
             )
         }
         if (externalSubs.isNotEmpty()) intent.putStringArrayListExtra(EXTRA_EXTERNAL_SUBS, externalSubs)
@@ -153,10 +174,14 @@ object Playback {
         scope.launch {
             try {
                 val source = client.mediaSource(item.id)
+                val pref = Settings(context).audioPrefFor(item.id, item.seriesId)
+                val chosen = pickTrack(source, pref)
                 context.startActivity(
                     VlcPlayerActivity.intent(
                         context, client.directStreamUrl(item, source), item.name,
-                        discMode = false, startMs = startMs, itemId = item.id
+                        discMode = false, startMs = startMs, itemId = item.id,
+                        audioOrdinal = chosen?.audioOrdinal ?: pref?.audioOrdinal ?: -1,
+                        audioLang = chosen?.language ?: pref?.language,
                     ).withSubtitles(context, item.id)
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {

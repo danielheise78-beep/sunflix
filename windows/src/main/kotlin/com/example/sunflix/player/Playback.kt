@@ -37,10 +37,18 @@ object Playback {
 
     fun close() { current = null; closedCounter++; com.example.sunflix.data.DataRefresh.bump() }
 
-    private fun languageOptions(context: Context): List<String> {
+    private fun languageOptions(context: Context, item: EmbyItem? = null): List<String> {
         val s = Settings(context)
+        val pref = item?.let { s.audioPrefFor(it.id, it.seriesId) }
+        val audioLang = pref?.language ?: s.audioLanguage
         return buildList {
-            when (s.audioLanguage) { "de" -> add(":audio-language=deu,ger,de"); "en" -> add(":audio-language=eng,en") }
+            when (audioLang.lowercase()) {
+                "de", "deu", "ger" -> add(":audio-language=deu,ger,de")
+                "en", "eng" -> add(":audio-language=eng,en")
+                "orig" -> Unit
+                else -> if (audioLang.isNotBlank()) add(":audio-language=$audioLang")
+            }
+            if (pref != null && pref.audioOrdinal >= 0) add(":audio-track=${pref.audioOrdinal}")
             when (s.subtitleMode) { "de" -> add(":sub-language=deu,ger,de"); "en" -> add(":sub-language=eng,en") }
         }
     }
@@ -62,7 +70,7 @@ object Playback {
         }
         val title = if (item.type == "Episode") "${item.seriesName ?: ""} – ${item.name}" else item.name
         val local = localPath(context, item)
-        val langs = languageOptions(context)
+        val langs = languageOptions(context, item)
         // Disc direkt von der Freigabe: echtes Menü, auch bei Ordnern
         if (local != null && (item.isIso || item.isDiscFolder)) {
             val mrl = when {

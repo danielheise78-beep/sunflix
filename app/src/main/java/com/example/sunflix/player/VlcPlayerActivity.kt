@@ -69,10 +69,13 @@ class VlcPlayerActivity : ComponentActivity() {
         private const val EXTRA_DISC = "disc"
         private const val EXTRA_START = "start"
         private const val EXTRA_ITEM = "item"
+        private const val EXTRA_AUDIO_ORDINAL = "audioOrdinal"
+        private const val EXTRA_AUDIO_LANG = "audioLang"
 
         fun intent(
             context: Context, url: String, title: String, discMode: Boolean,
             startMs: Long = 0L, itemId: String? = null,
+            audioOrdinal: Int = -1, audioLang: String? = null,
         ) =
             Intent(context, VlcPlayerActivity::class.java)
                 .putExtra(EXTRA_URL, url)
@@ -80,6 +83,8 @@ class VlcPlayerActivity : ComponentActivity() {
                 .putExtra(EXTRA_DISC, discMode)
                 .putExtra(EXTRA_START, startMs)
                 .putExtra(EXTRA_ITEM, itemId)
+                .putExtra(EXTRA_AUDIO_ORDINAL, audioOrdinal)
+                .putExtra(EXTRA_AUDIO_LANG, audioLang)
     }
 
     /** Zustand, den die Oberfläche anzeigt (wird von libVLC-Events aktualisiert). */
@@ -127,6 +132,9 @@ class VlcPlayerActivity : ComponentActivity() {
         mediaSession = SunflixSession(this, intent.getStringExtra(EXTRA_TITLE) ?: "Sunflix",
             onPlay = { player.play() }, onPause = { player.pause() },
             onSeek = { seekTo(it) }, onStop = { finish() })
+        val wantedOrdinal = intent.getIntExtra(EXTRA_AUDIO_ORDINAL, -1)
+        val wantedLang = intent.getStringExtra(EXTRA_AUDIO_LANG)
+        var appliedAudioOrdinal = false
         player.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> {
@@ -136,6 +144,13 @@ class VlcPlayerActivity : ComponentActivity() {
                     ui.buffering = false
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     refreshTitles()
+                    if (wantedOrdinal >= 0 && !appliedAudioOrdinal) {
+                        val valid = player.audioTracks?.filter { it.id >= 0 }.orEmpty()
+                        valid.getOrNull(wantedOrdinal)?.let {
+                            player.setAudioTrack(it.id)
+                            appliedAudioOrdinal = true
+                        }
+                    }
                     mediaSession.update(true, player.time)
                 }
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
@@ -180,9 +195,12 @@ class VlcPlayerActivity : ComponentActivity() {
             val startMs = intent.getLongExtra(EXTRA_START, 0L)
             if (startMs > 0) media.addOption(":start-time=${startMs / 1000}")
             val prefs = com.example.sunflix.data.Settings(this)
-            when (prefs.audioLanguage) {
-                "de" -> media.addOption(":audio-language=deu,ger,de")
-                "en" -> media.addOption(":audio-language=eng,en")
+            val audioPref = wantedLang?.lowercase()?.trim()?.takeIf { it.isNotBlank() } ?: prefs.audioLanguage
+            when (audioPref) {
+                "de", "deu", "ger" -> media.addOption(":audio-language=deu,ger,de")
+                "en", "eng" -> media.addOption(":audio-language=eng,en")
+                "orig" -> Unit
+                else -> media.addOption(":audio-language=$audioPref")
             }
             when (prefs.subtitleMode) {
                 "de" -> media.addOption(":sub-language=deu,ger,de")

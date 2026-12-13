@@ -221,6 +221,28 @@ class Settings(context: Context) {
         prefs.edit { putBoolean("unwatched_$folderId", unwatched) }
     }
 
+    /** Gespeicherte Tonspur-Auswahl für einen Film, eine Folge oder eine ganze Serie. */
+    data class AudioTrackPref(val streamIndex: Int, val audioOrdinal: Int, val language: String?, val label: String)
+
+    fun audioPrefFor(itemId: String, seriesId: String? = null): AudioTrackPref? {
+        val raw = prefs.getString("audioPref_$itemId", null)
+            ?: seriesId?.let { prefs.getString("audioPref_series_$it", null) }
+            ?: return null
+        val parts = raw.split("|", limit = 4)
+        if (parts.size < 4) return null
+        val idx = parts[0].toIntOrNull() ?: return null
+        val ord = parts[1].toIntOrNull() ?: return null
+        return AudioTrackPref(idx, ord, parts[2].ifBlank { null }, parts[3])
+    }
+
+    fun setAudioPref(itemId: String, track: AudioTrackInfo?, forSeries: Boolean = false) {
+        val key = if (forSeries) "audioPref_series_$itemId" else "audioPref_$itemId"
+        prefs.edit {
+            if (track == null) remove(key)
+            else putString(key, "${track.streamIndex}|${track.audioOrdinal}|${track.language.orEmpty()}|${track.shortLabel}")
+        }
+    }
+
     companion object {
         const val DEFAULT_MODEL = "google/gemini-2.5-flash"
 

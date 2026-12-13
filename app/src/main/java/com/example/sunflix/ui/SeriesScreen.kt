@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,7 @@ import coil3.compose.AsyncImage
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 import com.example.sunflix.data.Person
+import com.example.sunflix.data.Settings
 import com.example.sunflix.player.Playback
 import com.example.sunflix.ui.theme.Night
 import com.example.sunflix.ui.theme.SunYellow
@@ -87,15 +89,17 @@ fun SeriesScreen(
             }
             val actors = remember(s.people) { s.people.filter { it.type == "Actor" }.distinctBy { it.id }.take(25) }
             val tint = rememberCoverColor(s.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
+            val tv = isTvDevice()
+            val wide = isWideLayout()
 
             CoverTinted(tint) {
                 LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
                     item { Header(client, s, next, all) }
                     if (seasons.isNotEmpty()) item {
                         LazyRow(
-                            modifier = if (isTvDevice()) Modifier.focusRestorer() else Modifier,
-                            contentPadding = PaddingValues(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = if (tv) Modifier.focusRestorer() else Modifier,
+                            contentPadding = PaddingValues(horizontal = if (wide) 40.dp else 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 8.dp)
                         ) {
                             items(seasons, key = { it }) { nr ->
                                 val done = completedSeasons[nr] == true
@@ -112,18 +116,23 @@ fun SeriesScreen(
                         val seen = remember(list) { list.count { it.played } }
                         Text(
                             "${list.size} Folgen · $seen gesehen",
-                            Modifier.padding(horizontal = if (isWideLayout()) 40.dp else 16.dp, vertical = 4.dp),
+                            Modifier.padding(horizontal = if (wide) 40.dp else 16.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     items(list, key = { it.id }) { ep -> EpisodeRow(client, ep, highlight = ep.id == next?.id, onOpen = { onEpisode(ep) }) }
                     if (actors.isNotEmpty()) item {
+                        Spacer(Modifier.height(10.dp))
                         SectionTitle("Besetzung")
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(
+                            modifier = if (tv) Modifier.focusRestorer() else Modifier,
+                            contentPadding = PaddingValues(horizontal = if (wide) 40.dp else 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp)
+                        ) {
                             items(actors, key = { it.id }) { p -> PersonChip(client, p) { onPerson(p) } }
                         }
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(28.dp))
                     }
                 }
             }
@@ -193,12 +202,31 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
         s.overview?.let {
             Text(
                 it,
-                Modifier.padding(top = 8.dp).clickable { expanded = !expanded },
+                Modifier
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .tvFocus(RoundedCornerShape(8.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
+        val sampleEp = next ?: all.firstOrNull()
+        val settings = remember(context) { Settings(context) }
+        val sampleSource by rememberLoad(s.id, sampleEp?.id) {
+            sampleEp?.let { client.mediaSource(it.id) }
+        }
+        var seriesAudioPref by remember(s.id) { mutableStateOf(settings.audioPrefFor(s.id, s.id)) }
+        AudioTrackSelector(
+            sourceState = sampleSource,
+            selected = seriesAudioPref,
+            onSelect = { track ->
+                settings.setAudioPref(s.id, track, forSeries = true)
+                seriesAudioPref = settings.audioPrefFor(s.id, s.id)
+            }
+        )
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -206,22 +234,37 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
 @Composable
 private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onOpen: () -> Unit) {
     val context = LocalContext.current
+    val tv = isTvDevice()
+    val wide = isWideLayout()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = if (isWideLayout()) 34.dp else 12.dp, vertical = 3.dp)
-            .widthIn(max = 1000.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (highlight) SunYellow.copy(alpha = 0.10f) else Color.Transparent)
-            .tvFocus(RoundedCornerShape(8.dp))
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (wide) 36.dp else 12.dp, vertical = 4.dp)
+            .widthIn(max = if (tv) 1180.dp else 1000.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) SunYellow.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
+            .border(
+                1.dp,
+                if (highlight) SunYellow.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.07f),
+                RoundedCornerShape(12.dp)
+            )
+            .tvFocus(RoundedCornerShape(12.dp))
             .clickable(onClick = onOpen)
-            .padding(6.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            val img = ep.primaryTag?.let { client.imageUrl(ep.id, it, maxHeight = 300) }
-                ?: ep.backdropImage?.let { (t, id, tag) -> client.imageUrl(id, tag, t, maxHeight = 300) }
+        Box(
+            Modifier
+                .width(if (tv) 176.dp else 140.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            val maxH = if (tv) 480 else 300
+            val img = ep.primaryTag?.let { client.imageUrl(ep.id, it, maxHeight = maxH) }
+                ?: ep.backdropImage?.let { (t, id, tag) -> client.imageUrl(id, tag, t, maxHeight = maxH) }
             if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             // Direkt abspielen (auf Touch-Geräten tippbar; auf TV öffnet OK die Folge ohne doppelten Fokus)
-            val tv = isTvDevice()
             Box(
                 Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                     .then(if (!tv) Modifier.clickable { Playback.play(context, client, ep, if (ep.resumeMs > 60_000) ep.resumeMs else 0L) } else Modifier),

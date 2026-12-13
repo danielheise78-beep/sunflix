@@ -497,7 +497,21 @@ class EmbyClient(
         val streams = src.optJSONArray("MediaStreams")
         val all = (0 until (streams?.length() ?: 0)).map { streams!!.getJSONObject(it) }
         val video = all.firstOrNull { it.optString("Type") == "Video" }
-        val audio = all.filter { it.optString("Type") == "Audio" }.let { list -> list.firstOrNull { it.optBoolean("IsDefault") } ?: list.firstOrNull() }
+        val audios = all.filter { it.optString("Type") == "Audio" }
+        val audio = audios.firstOrNull { it.optBoolean("IsDefault") } ?: audios.firstOrNull()
+        val tracks = audios.mapIndexed { idx, a ->
+            AudioTrackInfo(
+                streamIndex = a.optInt("Index", idx),
+                audioOrdinal = idx,
+                language = a.str("Language")?.lowercase(),
+                title = a.str("Title"),
+                displayTitle = a.str("DisplayTitle"),
+                codec = a.str("Codec")?.lowercase(),
+                channels = a.optInt("Channels").takeIf { it > 0 },
+                profile = a.str("Profile"),
+                isDefault = a.optBoolean("IsDefault", false),
+            )
+        }
         MediaSourceInfo(
             id = src.str("Id") ?: itemId,
             container = src.str("Container")?.substringBefore(',')?.lowercase(),
@@ -513,6 +527,7 @@ class EmbyClient(
             audioCodec = audio?.str("Codec")?.lowercase(),
             audioChannels = audio?.optInt("Channels")?.takeIf { it > 0 },
             audioProfile = audio?.str("Profile"),
+            audioTracks = tracks,
         )
     }.getOrNull()
 
@@ -664,9 +679,11 @@ class EmbyClient(
         videoBitrate: Int = 10_000_000,
         source: MediaSourceInfo? = null,
         playSessionId: String = UUID.randomUUID().toString(),
+        audioStreamIndex: Int? = null,
     ): String =
         "$api/Videos/${item.id}/master.m3u8?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "VideoCodec=h264&AudioCodec=aac,mp3&VideoBitrate=$videoBitrate&AudioBitrate=192000" +
+            (audioStreamIndex?.let { "&AudioStreamIndex=$it" } ?: "") +
             "&MaxAudioChannels=2&DeviceId=$deviceId&PlaySessionId=$playSessionId" + (token?.let { "&$keyName=$it" } ?: "")
 
     /** Kurzer Tonausschnitt als MP3 ab einer Position (für die Song-Erkennung). */
@@ -701,6 +718,54 @@ enum class SortOption(val label: String, val apiValue: String, val defaultDescen
     Random("Zufällig", "Random", false),
 }
 
+/** Eine Tonspur eines Films oder einer Serienfolge. */
+data class AudioTrackInfo(
+    val streamIndex: Int,
+    /** 0-basierter Index unter den Tonspuren (für ExoPlayer / VLC). */
+    val audioOrdinal: Int,
+    val language: String?,
+    val title: String?,
+    val displayTitle: String?,
+    val codec: String?,
+    val channels: Int?,
+    val profile: String?,
+    val isDefault: Boolean,
+) {
+    val languageLabel: String?
+        get() = when (val code = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "und" }) {
+            null -> null
+            "de", "deu", "ger" -> "Deutsch"
+            "en", "eng" -> "Englisch"
+            "fr", "fra", "fre" -> "Französisch"
+            "es", "spa" -> "Spanisch"
+            "it", "ita" -> "Italienisch"
+            "ja", "jpn" -> "Japanisch"
+            "ko", "kor" -> "Koreanisch"
+            "ru", "rus" -> "Russisch"
+            "tr", "tur" -> "Türkisch"
+            "pt", "por" -> "Portugiesisch"
+            "pl", "pol" -> "Polnisch"
+            "nl", "nld", "dut" -> "Niederländisch"
+            else -> runCatching { java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.GERMANY) }
+                .getOrNull()?.takeIf { it.isNotBlank() && !it.equals(code, true) }
+                ?: code.uppercase()
+        }
+
+    val shortLabel: String
+        get() {
+            val base = languageLabel ?: title?.takeIf { it.isNotBlank() } ?: "Spur ${audioOrdinal + 1}"
+            val ch = when (channels) {
+                8 -> "7.1"
+                6 -> "5.1"
+                2 -> "Stereo"
+                1 -> "Mono"
+                else -> channels?.let { "${it}ch" }
+            }
+            val fmt = listOfNotNull(codec?.uppercase(), ch).joinToString(" ")
+            return if (fmt.isNotBlank()) "$base · $fmt" else base
+        }
+}
+
 /** Medienquelle eines Titels. */
 data class MediaSourceInfo(
     val id: String,
@@ -716,7 +781,13 @@ data class MediaSourceInfo(
     val audioCodec: String? = null,
     val audioChannels: Int? = null,
     val audioProfile: String? = null,
+    val audioTracks: List<AudioTrackInfo> = emptyList(),
 ) {
+    fun withTrack(track: AudioTrackInfo): MediaSourceInfo = copy(
+        audioCodec = track.codec ?: audioCodec,
+        audioChannels = track.channels ?: audioChannels,
+        audioProfile = track.profile ?: audioProfile,
+    )
     val isHdr: Boolean get() = videoRange?.let { it.contains("HDR", true) || it.contains("DOVI", true) || it.contains("HLG", true) } == true
     val isDolbyVision: Boolean get() = videoRange?.contains("DOVI", true) == true || videoProfile?.contains("dolby", true) == true
 }

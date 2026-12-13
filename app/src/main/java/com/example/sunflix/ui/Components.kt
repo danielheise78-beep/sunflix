@@ -427,11 +427,12 @@ fun PosterCard(
 /** Lädt das Cover; schlägt es fehl, wird der nächste Kandidat (z. B. Serien-Cover) versucht. */
 @Composable
 fun CoverImage(item: EmbyItem, client: EmbyClient, wide: Boolean = item.isWide) {
+    val tv = isTvDevice()
     val candidates = remember(item.id, item.primaryTag, item.thumbTag, item.backdropTag, wide) { item.imageCandidates(wide) }
     var index by remember(item.id, item.primaryTag, item.thumbTag, item.backdropTag, wide) { mutableIntStateOf(0) }
     val (type, imageId, tag) = candidates.getOrNull(index) ?: return
     AsyncImage(
-        model = client.imageUrl(imageId, tag, type, maxHeight = if (wide) 360 else 480),
+        model = client.imageUrl(imageId, tag, type, maxHeight = if (wide) (if (tv) 540 else 360) else (if (tv) 720 else 480)),
         contentDescription = item.name,
         contentScale = ContentScale.Crop,
         onError = { index++ },
@@ -485,13 +486,17 @@ fun PosterRow(
             // Fernseher: beim Zurückkehren in die Reihe wieder auf dem zuletzt gewählten Cover landen
             modifier = (if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                 .then(if (tv) Modifier.focusRestorer() else Modifier),
-            // Etwas Luft, damit das vergrößerte Cover nicht abgeschnitten wird
-            contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = if (tv) 12.dp else 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp)
+            // Etwas Luft, damit das vergrößerte Cover nicht abgeschnitten wird (auf 4K-TV größer)
+            contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = if (tv) 14.dp else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp)
         ) {
             items(items, key = { it.id }) {
                 PosterCard(
-                    it, client, onClick = { onOpen(it) }, width = if (wide) 200.dp else 120.dp, wide = wide,
+                    it,
+                    client,
+                    onClick = { onOpen(it) },
+                    width = if (tv) (if (wide) 232.dp else 142.dp) else (if (wide) 200.dp else 120.dp),
+                    wide = wide,
                     subtitle = subtitleOf(it)
                 )
             }

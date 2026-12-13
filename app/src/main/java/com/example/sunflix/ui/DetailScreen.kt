@@ -1,6 +1,7 @@
 package com.example.sunflix.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -42,8 +46,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.example.sunflix.data.AudioTrackInfo
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
+import com.example.sunflix.data.MediaSourceInfo
+import com.example.sunflix.data.Settings
 import com.example.sunflix.player.Playback
 import com.example.sunflix.ui.theme.Night
 import com.example.sunflix.ui.theme.NightSurface
@@ -88,7 +95,11 @@ private fun DetailContent(
 ) {
     val context = LocalContext.current
     val wide = isWideLayout()
+    val tv = isTvDevice()
     val isVideo = (item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder
+    val settings = remember(context) { Settings(context) }
+    val src by rememberLoad(item.id, isVideo) { if (isVideo) client.mediaSource(item.id) else null }
+    var audioPref by remember(item.id, item.seriesId) { mutableStateOf(settings.audioPrefFor(item.id, item.seriesId)) }
     var chaptersOpen by remember { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         DetailHero(client, item) {
@@ -153,20 +164,24 @@ private fun DetailContent(
                 Playback.play(context, client, item, ms)
             }, onDismiss = { chaptersOpen = false })
 
-            // Technik-Info: Format und ob direkt abgespielt werden kann
+            // Technik-Info: Format und ob direkt abgespielt werden kann (berücksichtigt gewählte Tonspur)
             if (isVideo) {
-                val src by rememberLoad(item.id) { client.mediaSource(item.id) }
                 src.valueOrNull?.let { s ->
-                    val verdict = com.example.sunflix.data.CodecSupport.check(context, s)
-                    val res = s.height?.let { h -> when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; else -> "${h}p" } }
-                    val audio = listOfNotNull(com.example.sunflix.ui.prettyCodec(s.audioCodec).takeIf { s.audioCodec != null },
-                        s.audioChannels?.let { c -> when (c) { 8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; else -> "${c} Kan." } }).joinToString(" ")
+                    val chosen = audioPref?.let { pref ->
+                        s.audioTracks.firstOrNull { it.streamIndex == pref.streamIndex }
+                            ?: s.audioTracks.firstOrNull { it.audioOrdinal == pref.audioOrdinal && (pref.language == null || it.language == pref.language) }
+                    }
+                    val eff = chosen?.let { s.withTrack(it) } ?: s
+                    val verdict = com.example.sunflix.data.CodecSupport.check(context, eff)
+                    val res = eff.height?.let { h -> when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; else -> "${h}p" } }
+                    val audio = listOfNotNull(com.example.sunflix.ui.prettyCodec(eff.audioCodec).takeIf { eff.audioCodec != null },
+                        eff.audioChannels?.let { c -> when (c) { 8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; else -> "${c} Kan." } }).joinToString(" ")
                     val line = listOfNotNull(
-                        res, com.example.sunflix.ui.prettyCodec(s.videoCodec).takeIf { s.videoCodec != null },
-                        s.bitDepth?.takeIf { it > 8 }?.let { "$it-Bit" },
-                        when { s.isDolbyVision -> "Dolby Vision"; s.isHdr -> "HDR"; else -> null },
+                        res, com.example.sunflix.ui.prettyCodec(eff.videoCodec).takeIf { eff.videoCodec != null },
+                        eff.bitDepth?.takeIf { it > 8 }?.let { "$it-Bit" },
+                        when { eff.isDolbyVision -> "Dolby Vision"; eff.isHdr -> "HDR"; else -> null },
                         audio.ifBlank { null },
-                        s.bitrate?.let { "%.0f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) },
+                        eff.bitrate?.let { "%.0f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) },
                     ).joinToString(" · ")
                     Text(
                         (if (verdict.direct) "Direkt" else "VLC-Engine (${verdict.reason})") + if (line.isNotBlank()) "  ·  $line" else "",
@@ -191,7 +206,17 @@ private fun DetailContent(
             }
         }
 
-        Column(Modifier.padding(horizontal = if (wide) 40.dp else 16.dp).widthIn(max = 720.dp)) {
+        Column(Modifier.padding(horizontal = if (wide) 40.dp else 16.dp).widthIn(max = if (tv) 920.dp else 720.dp)) {
+            if (!item.isIso && !item.isDiscFolder) {
+                AudioTrackSelector(
+                    sourceState = src,
+                    selected = audioPref,
+                    onSelect = { track ->
+                        settings.setAudioPref(item.id, track, forSeries = false)
+                        audioPref = settings.audioPrefFor(item.id, item.seriesId)
+                    }
+                )
+            }
             // Verwaltung (Administrator)
             var editing by remember { mutableStateOf(false) }
             if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -238,9 +263,10 @@ private fun DetailContent(
             Text("Besetzung", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(horizontal = if (wide) 40.dp else 16.dp))
             Spacer(Modifier.height(8.dp))
-            androidx.compose.foundation.lazy.LazyRow(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (wide) 40.dp else 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            LazyRow(
+                modifier = if (tv) Modifier.focusRestorer() else Modifier,
+                contentPadding = PaddingValues(horizontal = if (wide) 40.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp)
             ) {
                 items(cast, key = { it.id }) { p ->
                     PersonChip(client, p) { onPerson?.invoke(p) }
@@ -261,6 +287,71 @@ private fun discHint(item: EmbyItem): String? = when {
     else -> null
 }
 
+/** Tonspur-Auswahl direkt unter Film, Folge oder Serie – per Klick / OK sofort umschaltbar. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun AudioTrackSelector(
+    sourceState: Load<MediaSourceInfo?>,
+    selected: Settings.AudioTrackPref?,
+    onSelect: (AudioTrackInfo?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tv = isTvDevice()
+    val tracks = sourceState.valueOrNull?.audioTracks.orEmpty()
+    val currentLabel = when {
+        selected != null -> selected.label
+        sourceState is Load.Loading -> "Lade Tonspuren …"
+        tracks.isEmpty() -> "Standard (Einstellungen)"
+        else -> tracks.firstOrNull { it.isDefault }?.shortLabel ?: tracks.first().shortLabel
+    }
+    Column(
+        modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(NightSurface.copy(alpha = 0.72f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🔊 Tonspur", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                currentLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(
+            modifier = if (tv) Modifier.focusRestorer() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item(key = "std") {
+                PillButton(
+                    text = (if (selected == null) "✓ " else "") + "Standard",
+                    onClick = { onSelect(null) },
+                    primary = selected == null
+                )
+            }
+            items(tracks, key = { it.streamIndex }) { t ->
+                val isSelected = selected != null &&
+                    (t.streamIndex == selected.streamIndex ||
+                        (t.audioOrdinal == selected.audioOrdinal && (selected.language == null || t.language == selected.language)))
+                PillButton(
+                    text = (if (isSelected) "✓ " else "") + t.shortLabel,
+                    onClick = { onSelect(t) },
+                    primary = isSelected
+                )
+            }
+        }
+    }
+}
+
 /** Untertitel-Bereich: zeigt immer, was es gibt – und bietet die KI-Übersetzung an, wo sie sinnvoll ist. */
 @Composable
 private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
@@ -275,13 +366,22 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(NightSurface)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NightSurface.copy(alpha = 0.72f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         var open by remember(item.id) { mutableStateOf(false) }
-        // Kopfzeile: kurz zusammengefasst, Antippen klappt die Details auf
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+        // Kopfzeile: kurz zusammengefasst, Antippen/OK klappt die Details auf
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .tvFocus(RoundedCornerShape(8.dp))
+                .clickable { open = !open }
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text("💬 Untertitel", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.width(8.dp))
             val short = when (val o = overview) {

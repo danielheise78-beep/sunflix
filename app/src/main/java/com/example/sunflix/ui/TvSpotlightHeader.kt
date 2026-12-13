@@ -66,9 +66,8 @@ fun TvSpotlightHeader(client: EmbyClient, fallback: EmbyItem?, actions: @Composa
 @Composable
 private fun SpotlightContent(client: EmbyClient, item: EmbyItem) {
     val bg = Night
-    val widthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val maxH = if (widthPx >= 2400) 1440 else 1080
-    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, maxH) }
+    // Shield Pro & 4K TVs melden teils 1080p-UI-Oberfläche – 1440p hält das Hintergrundbild gestochen scharf
+    val backdrop = item.backdropImage?.let { (type, id, tag) -> client.imageUrl(id, tag, type, 1440) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(0.72f).align(Alignment.TopEnd)) {
             if (backdrop != null) AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -76,7 +75,7 @@ private fun SpotlightContent(client: EmbyClient, item: EmbyItem) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.85f to bg.copy(alpha = 0.75f), 1f to bg)))
         }
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 10.dp).widthIn(max = 620.dp)
+            Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 10.dp).widthIn(max = 720.dp)
         ) {
             if (item.type == "Episode" && item.seriesName != null) {
                 Text(item.seriesName!!, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

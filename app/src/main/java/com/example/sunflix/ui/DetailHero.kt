@@ -73,9 +73,10 @@ fun DetailHero(client: EmbyClient, item: EmbyItem, content: @Composable ColumnSc
     val (_, screenH) = windowSizeDp()
     val wide = isWideLayout()
     val widthPx = LocalWindowInfo.current.containerSize.width
+    val tv = isTvDevice()
     val bg = Night
     val maxH = when {
-        widthPx >= 2400 -> 1440
+        tv || widthPx >= 2400 -> 1440
         wide -> 1080
         else -> 720
     }
@@ -95,7 +96,7 @@ fun DetailHero(client: EmbyClient, item: EmbyItem, content: @Composable ColumnSc
             Column(
                 Modifier.align(Alignment.BottomStart)
                     .padding(start = 40.dp, end = 24.dp, top = 64.dp, bottom = 8.dp)
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = if (tv) 780.dp else 640.dp),
                 content = content
             )
         }
@@ -114,10 +115,12 @@ fun DetailHero(client: EmbyClient, item: EmbyItem, content: @Composable ColumnSc
 /** Logo (falls vorhanden) oder Titel. */
 @Composable
 fun HeroTitle(client: EmbyClient, item: EmbyItem, logoOwner: Pair<String, String?>? = null) {
+    val tv = isTvDevice()
     val (ownerId, logo) = logoOwner ?: (item.id to item.logoTag)
     if (logo != null) AsyncImage(
-        client.imageUrl(ownerId, logo, "Logo", maxHeight = 200), item.name,
-        Modifier.height(54.dp).widthIn(max = 300.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart
+        client.imageUrl(ownerId, logo, "Logo", maxHeight = if (tv) 400 else 200), item.name,
+        Modifier.height(if (tv) 62.dp else 54.dp).widthIn(max = if (tv) 360.dp else 300.dp),
+        contentScale = ContentScale.Fit, alignment = Alignment.CenterStart
     ) else Text(
         item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         maxLines = 2, overflow = TextOverflow.Ellipsis

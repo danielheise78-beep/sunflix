@@ -46,11 +46,13 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_ITEM = "item"
         private const val EXTRA_VLC = "vlc"
         private const val EXTRA_CHANNEL = "channel"
+        private const val EXTRA_AUDIO_ORDINAL = "audioOrdinal"
+        private const val EXTRA_AUDIO_LANG = "audioLang"
 
         fun intent(
             context: Context, url: String, title: String, fallbackUrl: String? = null,
             startMs: Long = 0L, itemId: String? = null, vlcUrl: String? = null,
-            channelId: String? = null,
+            channelId: String? = null, audioOrdinal: Int = -1, audioLang: String? = null,
         ) =
             Intent(context, VideoPlayerActivity::class.java)
                 .putExtra(EXTRA_URL, url)
@@ -60,6 +62,19 @@ class VideoPlayerActivity : ComponentActivity() {
                 .putExtra(EXTRA_ITEM, itemId)
                 .putExtra(EXTRA_VLC, vlcUrl)
                 .putExtra(EXTRA_CHANNEL, channelId)
+                .putExtra(EXTRA_AUDIO_ORDINAL, audioOrdinal)
+                .putExtra(EXTRA_AUDIO_LANG, audioLang)
+
+        private fun languageCodes(lang: String?): Array<String> = when (lang?.lowercase()?.trim()) {
+            "de", "deu", "ger" -> arrayOf("de", "deu", "ger")
+            "en", "eng" -> arrayOf("en", "eng")
+            "fr", "fra", "fre" -> arrayOf("fr", "fra", "fre")
+            "es", "spa" -> arrayOf("es", "spa")
+            "it", "ita" -> arrayOf("it", "ita")
+            "ja", "jpn" -> arrayOf("ja", "jpn")
+            null, "" -> emptyArray()
+            else -> arrayOf(lang.lowercase())
+        }
     }
 
     private var player: ExoPlayer? = null
@@ -186,10 +201,15 @@ class VideoPlayerActivity : ComponentActivity() {
 
         addDroppedFrameCounter(exo)
 
-        // Bevorzugte Ton- und Untertitelsprache aus den Einstellungen
+        // Bevorzugte Ton- und Untertitelsprache (erst Auswahl am Titel/Serie, sonst globale Einstellungen)
         val prefs = com.example.sunflix.data.Settings(this)
+        val wantedOrdinal = intent.getIntExtra(EXTRA_AUDIO_ORDINAL, -1)
+        val wantedLang = intent.getStringExtra(EXTRA_AUDIO_LANG)
+        var appliedAudioOrdinal = false
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().apply {
-            when (prefs.audioLanguage) {
+            val langList = languageCodes(wantedLang)
+            if (langList.isNotEmpty()) setPreferredAudioLanguages(*langList)
+            else when (prefs.audioLanguage) {
                 "de" -> setPreferredAudioLanguages("de", "deu", "ger")
                 "en" -> setPreferredAudioLanguages("en", "eng")
             }
@@ -200,6 +220,27 @@ class VideoPlayerActivity : ComponentActivity() {
                 prefs.subtitleMode == "off" -> setIgnoredTextSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_FORCED or androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
             }
         }.build()
+        if (wantedOrdinal >= 0) {
+            exo.addListener(object : Player.Listener {
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    if (appliedAudioOrdinal) return
+                    var seen = 0
+                    for (group in tracks.groups) {
+                        if (group.type != androidx.media3.common.C.TRACK_TYPE_AUDIO) continue
+                        for (i in 0 until group.length) {
+                            if (seen == wantedOrdinal) {
+                                appliedAudioOrdinal = true
+                                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, i))
+                                    .build()
+                                return
+                            }
+                            seen++
+                        }
+                    }
+                }
+            })
+        }
         exo.setMediaItem(mediaItem(intent.requireString(EXTRA_URL), title), startMs)
         exo.prepare()
         exo.playWhenReady = true
@@ -420,7 +461,9 @@ class VideoPlayerActivity : ComponentActivity() {
                         VlcPlayerActivity.intent(
                             this@VideoPlayerActivity, vlcUrl, title, discMode = false,
                             startMs = player?.currentPosition?.coerceAtLeast(startMs) ?: startMs,
-                            itemId = intent.getStringExtra(EXTRA_ITEM)
+                            itemId = intent.getStringExtra(EXTRA_ITEM),
+                            audioOrdinal = intent.getIntExtra(EXTRA_AUDIO_ORDINAL, -1),
+                            audioLang = intent.getStringExtra(EXTRA_AUDIO_LANG),
                         )
                     )
                     finish()

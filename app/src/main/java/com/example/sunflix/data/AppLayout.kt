@@ -96,17 +96,17 @@ object AppLayout {
             .filter { it.type != "BoxSet" && (it.collectionType in setOf("movies", "tvshows", "homevideos", "boxsets") || it.collectionType == null) }
             .map { LATEST_PREFIX + it.id }
 
-    /** Automatische Skalierung: für Android TV (Full HD & 4K) gut lesbar, unabhängig von der Box-DPI. */
+    /** Automatische Skalierung: optimiert für NVIDIA Shield Pro, Android TV (Full HD & 4K), Tablet & Handy. */
     fun effectiveScale(context: Context): Float {
         if (scale > 0f) return scale
         val cfg = context.resources.configuration
         val tv = (cfg.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
         return when {
             tv -> {
-                // Standard-TV (1920×1080 @ 320dpi oder 4K @ 640dpi) meldet ~540 dp Höhe;
-                // manche 4K-TV-Boxen melden 1080 dp bei 320dpi → proportional mitskalieren
+                // Shield / Android TV meldet meist 540 dp Höhe (1080p @ 320dpi bzw. 4K @ 640dpi);
+                // auf 4K-Boxen mit 1080 dp @ 320dpi wird proportional mitskaliert.
                 val minDp = cfg.smallestScreenWidthDp
-                if (minDp >= 900) (0.88f * (minDp / 540f)).coerceIn(0.88f, 1.75f) else 0.88f
+                if (minDp >= 900) (0.96f * (minDp / 540f)).coerceIn(0.96f, 1.85f) else 0.96f
             }
             com.example.sunflix.data.Platform.isDesktop -> 0.9f
             cfg.smallestScreenWidthDp >= 600 -> 0.95f
