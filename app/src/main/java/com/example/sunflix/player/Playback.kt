@@ -38,7 +38,7 @@ object Playback {
         return this
     }
 
-    fun play(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L) {
+    fun play(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L, skipCinema: Boolean = false) {
         // Heruntergeladen? Dann immer die lokale Datei (kein Netz nötig)
         com.example.sunflix.data.Downloads.find(context, item.id)?.let { entry ->
             if (com.example.sunflix.data.Downloads.completedFile(context, item.id) != null) {
@@ -71,7 +71,7 @@ object Playback {
                     context, client, item, startMs, effectiveSource, ArrayList(external), bitrate, verdict,
                     audioStreamIndex = chosenTrack?.streamIndex,
                     audioOrdinal = chosenTrack?.audioOrdinal ?: -1,
-                    audioLang = chosenTrack?.language ?: pref?.language,
+                    audioLang = chosenTrack?.language ?: pref?.language, skipCinema = skipCinema,
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -111,6 +111,22 @@ object Playback {
         }
     }
 
+    /** Nachtmodus umgeschaltet: denselben Titel an derselben Stelle mit neuer Tonausgabe starten. */
+    fun restart(context: Context, itemId: String, startMs: Long, onReady: () -> Unit) {
+        val client = com.example.sunflix.data.SessionStore(context).client() ?: return
+        scope.launch {
+            val offline = com.example.sunflix.data.Downloads.find(context, itemId)
+                ?.takeIf { com.example.sunflix.data.Downloads.completedFile(context, itemId) != null }
+            val item = if (offline == null) runCatching { client.item(itemId) }.getOrNull() else null
+            if (offline == null && item == null) {
+                Toast.makeText(context, "Gilt ab der nächsten Wiedergabe", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            onReady()
+            if (offline != null) playOffline(context, offline, startMs) else play(context, client, item!!, startMs, skipCinema = true)
+        }
+    }
+
     private fun start(
         context: Context, client: EmbyClient, item: EmbyItem, startMs: Long, source: MediaSourceInfo?,
         externalSubs: ArrayList<String> = arrayListOf(),
@@ -119,6 +135,7 @@ object Playback {
         audioStreamIndex: Int? = null,
         audioOrdinal: Int = -1,
         audioLang: String? = null,
+        skipCinema: Boolean = false,
     ) {
         val settings = Settings(context)
         val direct = client.directStreamUrl(item, source)
@@ -154,7 +171,7 @@ object Playback {
         if (externalSubs.isNotEmpty()) intent.putStringArrayListExtra(EXTRA_EXTERNAL_SUBS, externalSubs)
         val player = intent.withSubtitles(context, item.id)
         // 🍿 Kino-Vorfilm vor Filmen (nicht beim Fortsetzen)
-        if (item.type == "Movie" && startMs < 60_000 && com.example.sunflix.data.Settings(context).cinemaIntro)
+        if (!skipCinema && item.type == "Movie" && startMs < 60_000 && com.example.sunflix.data.Settings(context).cinemaIntro)
             launchIntent(context, CinemaIntroActivity.intent(context, player, item.name, item.year))
         else launchIntent(context, player)
     }

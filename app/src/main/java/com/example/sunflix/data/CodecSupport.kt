@@ -76,7 +76,8 @@ object CodecSupport {
         val a = audioMime(src.audioCodec)
         if (src.audioCodec != null) {
             val canDecode = a != null && has(a)
-            val pass = Settings(context).audioPassthrough && passthrough(context, src.audioCodec)
+            // Nachtmodus braucht dekodierten Ton – sonst übernimmt die VLC-Engine
+            val pass = Settings(context).audioPassthrough && !Settings(context).nightMode && passthrough(context, src.audioCodec)
             if (!canDecode && !pass) return Verdict(false, "Ton ${prettyName(src.audioCodec)} wird hier nicht unterstützt")
             if (!canDecode && pass) return Verdict(true, null, "Ton wird an den Receiver durchgeleitet")
         }

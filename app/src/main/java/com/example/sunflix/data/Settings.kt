@@ -2,7 +2,6 @@ package com.example.sunflix.data
 
 import android.content.Context
 import androidx.core.content.edit
-import com.example.sunflix.BuildConfig
 
 /** App-Einstellungen (lokal auf dem Gerät gespeichert). */
 class Settings(context: Context) {
@@ -150,6 +149,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("audioPassthrough", false)
         set(v) = prefs.edit { putBoolean("audioPassthrough", v) }
 
+    /** 🌙 Nachtmodus: Dialoge lauter, Explosionen leiser */
+    var nightMode: Boolean
+        get() = prefs.getBoolean("nightMode", false)
+        set(v) = prefs.edit { putBoolean("nightMode", v) }
+
     /** Bildwiederholrate des Fernsehers an den Film anpassen (24p/25p/50p) */
     var matchFrameRate: Boolean
         get() = prefs.getBoolean("matchFrameRate", true)
@@ -168,17 +172,17 @@ class Settings(context: Context) {
         set(v) = prefs.edit { putBoolean("startSound", v) }
 
     var openRouterKey: String
-        get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.OPENROUTER_KEY
+        get() = prefs.getString("openRouterKey", null)?.takeIf { it.isNotBlank() } ?: ""
         set(v) = prefs.edit { putString("openRouterKey", v.trim()) }
 
     /** KI-Anbieter: openrouter oder anthropic (Claude direkt) */
     var aiProvider: String
         get() = prefs.getString("aiProvider", null)?.takeIf { it.isNotBlank() }
-            ?: if (BuildConfig.ANTHROPIC_KEY.isNotBlank()) "anthropic" else "openrouter"
+            ?: if (openRouterKey.isNotBlank() && anthropicKey.isBlank()) "openrouter" else "anthropic"
         set(v) = prefs.edit { putString("aiProvider", v) }
 
     var anthropicKey: String
-        get() = prefs.getString("anthropicKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.ANTHROPIC_KEY
+        get() = prefs.getString("anthropicKey", null)?.takeIf { it.isNotBlank() } ?: ""
         set(v) = prefs.edit { putString("anthropicKey", v.trim()) }
 
     var anthropicModel: String

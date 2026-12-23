@@ -96,7 +96,8 @@ fun PlayerExtras(
     LaunchedEffect(warm) { if (warm && nextEp != null) client.warmUp(nextEp) }
     val creditsAt = m?.creditsStartMs ?: (dur - if (queueNext != null && episode == null) 20_000 else 35_000)
     var dismissed by remember { mutableStateOf(false) }
-    val showNext = nextEp != null && dur > 60_000 && pos >= creditsAt && !dismissed
+    val showNext = nextEp != null && dur > 60_000 && pos >= creditsAt && !dismissed &&
+        !com.example.sunflix.data.SleepTimer.atEnd
     var countdown by remember { mutableIntStateOf(10) }
     LaunchedEffect(showNext) {
         countdown = 10

@@ -75,6 +75,7 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
     DisposableEffect(req) {
         WindowControl.setFullscreen(true)
         player.videoSurface().set(frames.surface)
+        VlcEngine.applyNight(player, com.example.sunflix.data.Settings(context).nightMode)
         player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
                 ui.playing = true; ui.buffering = false
@@ -151,7 +152,25 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastMove = System.currentTimeMillis()
+                val menu = com.example.sunflix.ui.PlayerMenu
+                if (com.example.sunflix.data.SleepTimer.prompt) {
+                    when (e.key) {
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> menu.keepWatching()
+                        Key.Escape, Key.Backspace -> menu.stopWatching()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                if (menu.open) {
+                    when (e.key) {
+                        Key.DirectionUp -> menu.move(-1)
+                        Key.DirectionDown -> menu.move(1)
+                        Key.Enter, Key.NumPadEnter -> menu.select()
+                        Key.Escape, Key.Backspace, Key.T -> menu.hide()
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 when (e.key) {
+                    Key.T -> { menu.show(); true }
                     Key.Spacebar, Key.MediaPlayPause, Key.K -> { togglePause(); true }
                     Key.DirectionLeft -> { if (req.disc && inMenuLikely) player.menu().left() else seekBy(if (e.isShiftPressed) -60_000 else -10_000); true }
                     Key.DirectionRight -> { if (req.disc && inMenuLikely) player.menu().right() else seekBy(if (e.isShiftPressed) 60_000 else 30_000); true }
@@ -237,13 +256,29 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
         var xrayClosed by remember { mutableStateOf(false) }
         val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
         if (!paused) xrayClosed = false
-        if (req.itemId != null && !req.disc && paused && !xrayClosed) {
+        if (req.itemId != null && !req.disc && paused && !xrayClosed && !com.example.sunflix.data.SleepTimer.prompt) {
             Box(Modifier.align(Alignment.CenterEnd).padding(top = 80.dp, bottom = 120.dp)) {
                 com.example.sunflix.ui.XRayPanel(req.itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
                     player.controls().setTime(ms); xrayClosed = true; player.controls().play()
                 })
             }
         }
+
+        // 🌙 Nachtmodus und 😴 Einschlaf-Timer
+        com.example.sunflix.ui.PlayerMenuHost(
+            nightOn = { com.example.sunflix.data.Settings(context).nightMode },
+            onToggleNight = {
+                val s = com.example.sunflix.data.Settings(context)
+                s.nightMode = !s.nightMode
+                VlcEngine.applyNight(player, s.nightMode)
+                // Durchgeleiteter Ton lässt sich nicht bearbeiten → an derselben Stelle neu starten und selbst dekodieren
+                if (s.nightMode && s.audioPassthrough && !req.disc) Playback.current = req.copy(startMs = ui.timeMs)
+            },
+            onPause = { player.controls().setPause(true) },
+            onContinue = { player.controls().play() },
+            onExit = onClose,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }
 
@@ -279,6 +314,7 @@ private fun BoxScope.Controls(
         TrackMenu(player, "💬 Untertitel", audio = false)
         TextButton(onClick = { ui.syncOpen = !ui.syncOpen }) { Text("⏱ Sync", color = Color.White) }
         com.example.sunflix.ui.StatsToggle()
+        com.example.sunflix.ui.PlayerMenuToggle()
         if (req.disc) Button(onClick = openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
         TextButton(onClick = { WindowControl.toggleFullscreen() }) { Text("⛶", color = Color.White, fontSize = 20.sp) }
     }
@@ -314,7 +350,7 @@ private fun BoxScope.Controls(
             Text("${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}", color = Color.White)
         }
         Text(
-            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · G/H Untertitel früher/später · I Statistik · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
+            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · G/H Untertitel früher/später · I Statistik · T Nachtmodus/Timer · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
             color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp
         )
     }

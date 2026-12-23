@@ -35,7 +35,7 @@ object Playback {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun close() { current = null; closedCounter++; com.example.sunflix.data.DataRefresh.bump() }
+    fun close() { com.example.sunflix.data.SleepTimer.cancel(); current = null; closedCounter++; com.example.sunflix.data.DataRefresh.bump() }
 
     private fun languageOptions(
         context: Context, item: EmbyItem? = null, track: com.example.sunflix.data.AudioTrackInfo? = null, singleTrack: Boolean = false,

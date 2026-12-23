@@ -297,6 +297,15 @@ fun SettingsScreen(
                         player = "vlc"; settings.player = "vlc"
                     }
                 }
+                Card("🌙 Nachtmodus") {
+                    var night by remember { mutableStateOf(settings.nightMode) }
+                    Text("Macht Dialoge lauter und Explosionen leiser. Dolby/DTS wird dafür in der App dekodiert statt an den Receiver durchgeleitet. In der VLC-Engine werden Bässe abgesenkt und Stimmen angehoben.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Choice("Nachtmodus an", night) { night = !night; settings.nightMode = night }
+                    Text("Nachtmodus und Einschlaf-Timer im Player: " +
+                        if (com.example.sunflix.data.Platform.isDesktop) "Taste T oder „🌙 Nacht & Timer“." else "auf der Fernbedienung ▲ drücken, sonst „🌙 Nacht & Timer“ antippen.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (!com.example.sunflix.data.Platform.isDesktop) Card("🎵 Titelmusik") {
                     var theme by remember { mutableStateOf(settings.themeMusic) }
                     Text("Spielt leise die Titelmusik, solange eine Serienseite offen ist (wenn der Server eine hat).",
@@ -585,7 +594,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        "Wird mit deinem Admin-Konto auf dem Server gesichert. Andere Benutzer nutzen den in der App eingebauten Schlüssel.",
+                        "Wird mit deinem Admin-Konto auf dem Server gesichert. Andere Benutzer brauchen den Sunflix-Server oder das Emby-Plugin.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

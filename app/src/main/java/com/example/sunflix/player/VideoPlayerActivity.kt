@@ -141,7 +141,9 @@ class VideoPlayerActivity : ComponentActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         val fallback = intent.getStringExtra(EXTRA_FALLBACK)
         val startMs = intent.getLongExtra(EXTRA_START, 0L)
-        val exo = ExoPlayer.Builder(this).build()
+        val nightAtStart = com.example.sunflix.data.Settings(this).nightMode
+        val night = NightAudioProcessor(nightAtStart)
+        val exo = ExoPlayer.Builder(this, NightRenderersFactory(this, night, decodeAll = nightAtStart)).build()
         player = exo
         // Wiedergabe-Status an Android melden (Google Home „Kino-Modus“, Assistant, Medientasten)
         val session = SunflixSession(this, title.ifBlank { "Sunflix" },
@@ -194,7 +196,10 @@ class VideoPlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     val ch = intent.getStringExtra(EXTRA_CHANNEL)
-                    if (ch != null) {
+                    if (com.example.sunflix.data.SleepTimer.atEnd) {
+                        // Einschlaf-Timer „Am Ende dieses Titels“: nichts Neues starten
+                    } else if (ch != null) {
+                        com.example.sunflix.data.SleepTimer.handOver()
                         Playback.playChannel(applicationContext, ch)
                     } else if (!nextLaunched) {
                         val currentId = intent.getStringExtra(EXTRA_ITEM)
@@ -202,6 +207,7 @@ class VideoPlayerActivity : ComponentActivity() {
                         val client = com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()
                         if (nextItem != null && client != null) {
                             nextLaunched = true
+                            com.example.sunflix.data.SleepTimer.handOver()
                             Playback.play(this@VideoPlayerActivity, client, nextItem)
                         }
                     }
@@ -273,7 +279,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
-                            xrayAt?.let { pos ->
+                            xrayAt?.takeIf { !com.example.sunflix.data.SleepTimer.prompt }?.let { pos ->
                                 XRayPanel(itemId, pos, onClose = { xrayAt = null }, onSeek = { ms ->
                                     exo.seekTo(ms); xrayAt = null; exo.play()
                                 })
@@ -318,6 +324,7 @@ class VideoPlayerActivity : ComponentActivity() {
                                 onPlayNext = { next ->
                                     if (!nextLaunched) {
                                         nextLaunched = true
+                                        com.example.sunflix.data.SleepTimer.handOver()
                                         com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
                                             Playback.play(this@VideoPlayerActivity, it, next)
                                         }
@@ -347,7 +354,10 @@ class VideoPlayerActivity : ComponentActivity() {
                 setContent {
                     SunflixTheme {
                         androidx.compose.foundation.layout.Column {
-                            if (controlsShown) com.example.sunflix.ui.StatsToggle()
+                            if (controlsShown) {
+                                com.example.sunflix.ui.StatsToggle()
+                                com.example.sunflix.ui.PlayerMenuToggle()
+                            }
                             com.example.sunflix.ui.StatsPanel({ statsLines(exo, url) })
                         }
                     }
@@ -369,6 +379,35 @@ class VideoPlayerActivity : ComponentActivity() {
                             color = androidx.compose.ui.graphics.Color.White,
                             fontSize = 22.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        // 🌙 Nachtmodus und 😴 Einschlaf-Timer
+        root.addView(
+            ComposeView(this).apply {
+                setContent {
+                    SunflixTheme {
+                        com.example.sunflix.ui.PlayerMenuHost(
+                            nightOn = { com.example.sunflix.data.Settings(this@VideoPlayerActivity).nightMode },
+                            onToggleNight = {
+                                val on = !prefs.nightMode
+                                prefs.nightMode = on
+                                night.enabled = on
+                                Toast.makeText(this@VideoPlayerActivity, if (on) "🌙 Nachtmodus an" else "Nachtmodus aus", Toast.LENGTH_SHORT).show()
+                                // Der Ton könnte gerade unbearbeitet an den Receiver gehen → neu starten und selbst dekodieren
+                                if (on && !nightAtStart && itemId != null && intent.getStringExtra(EXTRA_CHANNEL) == null && !nextLaunched)
+                                    Playback.restart(this@VideoPlayerActivity, itemId, exo.currentPosition) {
+                                        nextLaunched = true
+                                        com.example.sunflix.data.SleepTimer.handOver()
+                                        finish()
+                                    }
+                            },
+                            onPause = { exo.pause() },
+                            onContinue = { exo.play() },
+                            onExit = { finish() },
                         )
                     }
                 }
@@ -402,8 +441,39 @@ class VideoPlayerActivity : ComponentActivity() {
         }
     }
 
+    private var menuKeyDown = 0
+
+    /** Tasten für Schnellmenü und „Schaust du noch?“; true = verarbeitet. */
+    private fun menuKey(event: android.view.KeyEvent): Boolean {
+        val menu = com.example.sunflix.ui.PlayerMenu
+        val prompt = com.example.sunflix.data.SleepTimer.prompt
+        val k = event.keyCode
+        // Loslassen einer hier verarbeiteten Taste nicht weitergeben
+        if (event.action == android.view.KeyEvent.ACTION_UP && k == menuKeyDown) { menuKeyDown = 0; return true }
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || (!prompt && !menu.open)) return false
+        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
+            k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+        val back = k == android.view.KeyEvent.KEYCODE_BACK || k == android.view.KeyEvent.KEYCODE_ESCAPE
+        val up = k == android.view.KeyEvent.KEYCODE_DPAD_UP
+        val down = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val side = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        if (!ok && !back && !up && !down && !side) return false
+        menuKeyDown = k
+        val first = event.repeatCount == 0
+        when {
+            prompt -> if (first && ok) menu.keepWatching() else if (first && back) menu.stopWatching()
+            up -> menu.move(-1)
+            down -> menu.move(1)
+            first && ok -> menu.select()
+            first && back -> menu.hide()
+        }
+        return true
+    }
+
     @OptIn(UnstableApi::class)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Schnellmenü und „Schaust du noch?“ haben Vorrang vor allen anderen Tasten
+        if (menuKey(event)) return true
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == android.view.KeyEvent.ACTION_UP) backConsumed = false; return true }
@@ -414,6 +484,7 @@ class VideoPlayerActivity : ComponentActivity() {
         val overlayOpen = xrayAt != null || com.example.sunflix.ui.PlayerStats.visible
         if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible && !overlayOpen) {
             when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_MENU -> { com.example.sunflix.ui.PlayerMenu.show(); menuKeyDown = event.keyCode; return true }
                 android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { remoteSeek(exo, -10_000); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { remoteSeek(exo, 30_000); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
@@ -473,6 +544,7 @@ class VideoPlayerActivity : ComponentActivity() {
             .setNegativeButton("Schließen") { _, _ -> finish() }
             .apply {
                 if (vlcUrl != null) setPositiveButton("Mit VLC versuchen") { _, _ ->
+                    com.example.sunflix.data.SleepTimer.handOver()
                     startActivity(
                         VlcPlayerActivity.intent(
                             this@VideoPlayerActivity, vlcUrl, title, discMode = false,
@@ -526,6 +598,7 @@ class VideoPlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         errorDialog?.dismiss()
         errorDialog = null
+        if (isFinishing) com.example.sunflix.data.SleepTimer.playerClosed()
         if (com.example.sunflix.data.FaceId.grabber === grabberFn) {
             com.example.sunflix.data.FaceId.grabber = null
         }

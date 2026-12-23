@@ -7,9 +7,4 @@ Eigener Emby-Client für Android, Android TV und Tablets – mit DVD-/Blu-ray-Me
 Jeder Push auf `main` baut automatisch eine neue Version (**Sunflix 1.N**) über GitHub Actions.
 Die fertige APK liegt unter **Releases** – auf dem Handy öffnen und installieren.
 
-Benötigte Repository-Secrets:
-
-| Secret | Inhalt |
-|---|---|
-| `OPENROUTER_KEY` | API-Schlüssel für die KI-Funktionen (optional) |
-| `UPDATE_TOKEN` | GitHub-Token (fine-grained, nur dieses Repo, *Contents: Read-only*) – damit sich die App selbst aktualisieren kann |
+Vor jeder Veröffentlichung laufen die Tests. Repository-Secrets werden nicht gebraucht: In den Apps stecken **keine API-Schlüssel**, weil die Downloads öffentlich sind. Schlüssel werden im Sunflix-Server (oder Emby-Plugin) eingetragen.

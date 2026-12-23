@@ -27,7 +27,7 @@ object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}"
     private const val PREFS = "sunflix_update"
 
-    val available: Boolean get() = BuildConfig.UPDATE_TOKEN.isNotBlank()
+    val available: Boolean get() = BuildConfig.GITHUB_REPO.isNotBlank()
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun autoCheck(c: Context) = prefs(c).getBoolean("auto", true)
@@ -38,9 +38,8 @@ object Updater {
     private fun number(v: String): Int = v.substringAfterLast('v').substringAfter('.').substringBefore('-').toIntOrNull() ?: 0
 
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
-        if (!available) throw EmbyException("Selbst-Update ist in diesem Build nicht eingerichtet (UPDATE_TOKEN fehlt)")
+        if (!available) throw EmbyException("Selbst-Update ist in diesem Build nicht eingerichtet")
         val conn = (URL("$API/releases?per_page=30").openConnection() as HttpURLConnection).apply {
-            setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/vnd.github+json")
             connectTimeout = 15_000; readTimeout = 20_000
         }
@@ -89,7 +88,6 @@ object Updater {
     private suspend fun fetch(url: String, target: File, size: Long, onProgress: (Float) -> Unit) {
         val first = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
-            setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/octet-stream")
             connectTimeout = 15_000
         }

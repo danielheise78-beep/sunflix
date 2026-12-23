@@ -126,10 +126,12 @@ class VlcPlayerActivity : ComponentActivity() {
                 "--audio-time-stretch",
             ).apply {
                 // Ton unverändert an den AV-Receiver (Dolby/DTS)
-                if (com.example.sunflix.data.Settings(this@VlcPlayerActivity).audioPassthrough) add("--spdif")
+                val s = com.example.sunflix.data.Settings(this@VlcPlayerActivity)
+                if (s.audioPassthrough && !s.nightMode) add("--spdif")
             }
         )
         player = MediaPlayer(libVlc)
+        applyNight(com.example.sunflix.data.Settings(this).nightMode)
         mediaSession = SunflixSession(this, intent.getStringExtra(EXTRA_TITLE) ?: "Sunflix",
             onPlay = { player.play() }, onPause = { player.pause() },
             onSeek = { seekTo(it) }, onStop = { finish() })
@@ -181,10 +183,11 @@ class VlcPlayerActivity : ComponentActivity() {
                 }
                 MediaPlayer.Event.EndReached -> {
                     val currentId = intent.getStringExtra(EXTRA_ITEM)
-                    val nextItem = if (!discMode) currentId?.let { com.example.sunflix.data.PlaybackQueue.nextAfter(it) } else null
+                    val nextItem = if (!discMode && !com.example.sunflix.data.SleepTimer.atEnd) currentId?.let { com.example.sunflix.data.PlaybackQueue.nextAfter(it) } else null
                     val client = com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()
                     if (nextItem != null && client != null && !nextLaunched) {
                         nextLaunched = true
+                        com.example.sunflix.data.SleepTimer.handOver()
                         Playback.play(this@VlcPlayerActivity, client, nextItem)
                     }
                     finish()
@@ -259,6 +262,7 @@ class VlcPlayerActivity : ComponentActivity() {
         if (com.example.sunflix.data.FaceId.grabber === grabberFn) {
             com.example.sunflix.data.FaceId.grabber = null
         }
+        if (isFinishing) com.example.sunflix.data.SleepTimer.playerClosed()
         if (::mediaSession.isInitialized) mediaSession.release()
         val finalPos = if (::player.isInitialized) player.time.coerceAtLeast(0L) else ui.timeMs
         reporter?.stop(finalPos)
@@ -279,6 +283,15 @@ class VlcPlayerActivity : ComponentActivity() {
     }
 
     // ---------- Steuerung ----------
+
+    private fun applyNight(on: Boolean) {
+        runCatching {
+            player.setEqualizer(if (!on) null else MediaPlayer.Equalizer.create().apply {
+                preAmp = com.example.sunflix.data.NightEq.PREAMP
+                com.example.sunflix.data.NightEq.AMPS.forEachIndexed { i, a -> setAmp(i, a) }
+            })
+        }
+    }
 
     private fun vlcStats(): List<String> {
         val t = player.currentVideoTrack
@@ -350,8 +363,39 @@ class VlcPlayerActivity : ComponentActivity() {
         }
     }
 
+    private var menuKeyDown = 0
+
+    /** Tasten für Schnellmenü und „Schaust du noch?“; true = verarbeitet. */
+    private fun menuKey(event: android.view.KeyEvent): Boolean {
+        val menu = com.example.sunflix.ui.PlayerMenu
+        val prompt = com.example.sunflix.data.SleepTimer.prompt
+        val k = event.keyCode
+        // Loslassen einer hier verarbeiteten Taste nicht weitergeben
+        if (event.action == android.view.KeyEvent.ACTION_UP && k == menuKeyDown) { menuKeyDown = 0; return true }
+        if (event.action != android.view.KeyEvent.ACTION_DOWN || (!prompt && !menu.open)) return false
+        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
+            k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+        val back = k == android.view.KeyEvent.KEYCODE_BACK || k == android.view.KeyEvent.KEYCODE_ESCAPE
+        val up = k == android.view.KeyEvent.KEYCODE_DPAD_UP
+        val down = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val side = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        if (!ok && !back && !up && !down && !side) return false
+        menuKeyDown = k
+        val first = event.repeatCount == 0
+        when {
+            prompt -> if (first && ok) menu.keepWatching() else if (first && back) menu.stopWatching()
+            up -> menu.move(-1)
+            down -> menu.move(1)
+            first && ok -> menu.select()
+            first && back -> menu.hide()
+        }
+        return true
+    }
+
     /** Fernbedienung / Tastatur: Pfeiltasten steuern das Disc-Menü bzw. spulen. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Schnellmenü und „Schaust du noch?“ haben Vorrang vor allen anderen Tasten
+        if (menuKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == KeyEvent.ACTION_UP) backConsumed = false; return true }
@@ -361,7 +405,10 @@ class VlcPlayerActivity : ComponentActivity() {
         val uiOverlayActive = controlsShown || ui.syncOpen || com.example.sunflix.ui.PlayerStats.visible || xrayVisible
         if (event.action == KeyEvent.ACTION_DOWN && !uiOverlayActive) {
             val handled = when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> if (discMode) { navigate(MediaPlayer.Navigate.Up); true } else false
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (discMode) navigate(MediaPlayer.Navigate.Up) else { com.example.sunflix.ui.PlayerMenu.show(); menuKeyDown = event.keyCode }
+                    true
+                }
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (discMode) { navigate(MediaPlayer.Navigate.Down); true } else false
                 KeyEvent.KEYCODE_DPAD_LEFT -> { if (discMode) navigate(MediaPlayer.Navigate.Left) else seekBy(-10_000); true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { if (discMode) navigate(MediaPlayer.Navigate.Right) else seekBy(30_000); true }
@@ -443,6 +490,7 @@ class VlcPlayerActivity : ComponentActivity() {
                         onPlayNext = { next ->
                             if (!nextLaunched) {
                                 nextLaunched = true
+                                com.example.sunflix.data.SleepTimer.handOver()
                                 com.example.sunflix.data.SessionStore(this@VlcPlayerActivity).client()?.let {
                                     Playback.play(this@VlcPlayerActivity, it, next)
                                 }
@@ -463,13 +511,36 @@ class VlcPlayerActivity : ComponentActivity() {
                     com.example.sunflix.ui.PauseInfo(itemId, ui.timeMs, player.length.coerceAtLeast(0))
                 }
             }
-            if (itemId != null && !discMode && paused && !xrayClosed) {
+            if (itemId != null && !discMode && paused && !xrayClosed && !com.example.sunflix.data.SleepTimer.prompt) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, bottom = 96.dp)) {
                     com.example.sunflix.ui.XRayPanel(itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
                         player.setTime(ms); xrayClosed = true; player.play()
                     })
                 }
             }
+
+            // 🌙 Nachtmodus und 😴 Einschlaf-Timer
+            com.example.sunflix.ui.PlayerMenuHost(
+                nightOn = { com.example.sunflix.data.Settings(this@VlcPlayerActivity).nightMode },
+                onToggleNight = {
+                    val s = com.example.sunflix.data.Settings(this@VlcPlayerActivity)
+                    s.nightMode = !s.nightMode
+                    val msg = if (s.nightMode) "🌙 Nachtmodus an" else "Nachtmodus aus"
+                    applyNight(s.nightMode)
+                    // Durchgeleiteter Ton lässt sich nicht bearbeiten → an derselben Stelle neu starten und selbst dekodieren
+                    if (s.nightMode && s.audioPassthrough && itemId != null && !discMode && !nextLaunched) Playback.restart(this@VlcPlayerActivity, itemId, player.time.coerceAtLeast(0)) {
+                        nextLaunched = true
+                        com.example.sunflix.data.SleepTimer.handOver()
+                        finish()
+                    }
+                    android.widget.Toast.makeText(this@VlcPlayerActivity,
+                        if (discMode && s.nightMode && s.audioPassthrough) "$msg – gilt ab der nächsten Wiedergabe" else msg, android.widget.Toast.LENGTH_SHORT).show()
+                },
+                onPause = { player.pause() },
+                onContinue = { player.play() },
+                onExit = { finish() },
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
     }
 
@@ -489,6 +560,7 @@ class VlcPlayerActivity : ComponentActivity() {
                 TrackMenu("💬 Untertitel", audio = false)
                 TextButton(onClick = { ui.syncOpen = !ui.syncOpen }) { Text("⏱ Sync", color = Color.White) }
                 com.example.sunflix.ui.StatsToggle()
+                com.example.sunflix.ui.PlayerMenuToggle()
                 if (discMode) {
                     Button(onClick = ::openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
                 }

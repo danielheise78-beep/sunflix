@@ -53,17 +53,11 @@ jobs:
           echo "name=Sunflix 1.$build" >> "$GITHUB_OUTPUT"
           echo "SUNFLIX_BUILD=$build" >> "$GITHUB_ENV"
 
-      - name: Geheime Werte (OpenRouter-Schlüssel) bereitstellen
+      # Keine API-Schlüssel in die App einbauen: Die APK ist öffentlich herunterladbar.
+      # Schlüssel gehören in den Sunflix-Server bzw. das Emby-Plugin.
+      - name: Android-SDK eintragen
         if: env.HAS_PROJECT == 'true'
-        env:
-          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
-          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_KEY }}
-          UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
-        run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          echo "openrouter.key=$OPENROUTER_KEY" >> local.properties
-          echo "anthropic.key=$ANTHROPIC_KEY" >> local.properties
-          echo "github.update.token=$UPDATE_TOKEN" >> local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
       - name: Android-Lizenzen akzeptieren
         if: env.HAS_PROJECT == 'true'
@@ -77,6 +71,13 @@ jobs:
           curl -sSfL -o app/src/main/assets/facenet_512.tflite \
             https://raw.githubusercontent.com/shubham0204/FaceRecognition_With_FaceNet_Android/master/app/src/main/assets/facenet_512.tflite
           ls -la app/src/main/assets
+
+      # Schlägt ein Test fehl, wird nichts veröffentlicht
+      - name: Tests
+        if: env.HAS_PROJECT == 'true'
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --console=plain --stacktrace
 
       - name: App bauen
         if: env.HAS_PROJECT == 'true'

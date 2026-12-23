@@ -43,17 +43,11 @@ val syncRes by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("generated/sharedRes"))
 }
 
-// BuildConfig wie bei Android (Schlüssel kommen aus den GitHub-Secrets)
+// BuildConfig wie bei Android – bewusst ohne Schlüssel, die Downloads sind öffentlich
 val genBuildConfig by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildconfig")
     val v = appVersion
-    val orKey = providers.environmentVariable("OPENROUTER_KEY").orElse("").get()
-    val anKey = providers.environmentVariable("ANTHROPIC_KEY").orElse("").get()
-    inputs.property("a", anKey.hashCode())
-    val upToken = providers.environmentVariable("UPDATE_TOKEN").orElse("").get()
     inputs.property("v", v)
-    inputs.property("k", orKey.hashCode())
-    inputs.property("u", upToken.hashCode())
     outputs.dir(out)
     doLast {
         val f = out.get().file("com/example/sunflix/BuildConfig.kt").asFile
@@ -67,9 +61,6 @@ val genBuildConfig by tasks.registering {
             |    const val APPLICATION_ID = "com.example.sunflix"
             |    const val VERSION_NAME = "$v"
             |    const val VERSION_CODE = ${v.substringAfter('.').toIntOrNull() ?: 0}
-            |    const val OPENROUTER_KEY = "$orKey"
-            |    const val ANTHROPIC_KEY = "$anKey"
-            |    const val UPDATE_TOKEN = "$upToken"
             |    const val GITHUB_REPO = "danielheise78-beep/sunflix"
             |}
             |""".trimMargin()

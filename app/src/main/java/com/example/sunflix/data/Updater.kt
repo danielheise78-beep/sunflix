@@ -27,14 +27,14 @@ data class UpdateInfo(
 }
 
 /**
- * Selbst-Update über GitHub-Releases des privaten Repositorys.
- * Der Lese-Schlüssel (nur „Contents: read“) kommt beim Bauen aus dem GitHub-Secret UPDATE_TOKEN.
+ * Selbst-Update über die GitHub-Releases. Das Repository ist öffentlich – es ist kein Schlüssel nötig
+ * (und in der App darf auch keiner stecken, weil jeder die APK herunterladen kann).
  */
 object Updater {
     private const val API = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}"
     private const val PREFS = "sunflix_update"
 
-    val available: Boolean get() = BuildConfig.UPDATE_TOKEN.isNotBlank()
+    val available: Boolean get() = BuildConfig.GITHUB_REPO.isNotBlank()
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -62,15 +62,14 @@ object Updater {
 
     /** Neueste Version auf GitHub – oder null, wenn die installierte aktuell ist. */
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
-        if (!available) throw EmbyException("Selbst-Update ist in diesem Build nicht eingerichtet (UPDATE_TOKEN fehlt)")
+        if (!available) throw EmbyException("Selbst-Update ist in diesem Build nicht eingerichtet")
         val conn = (URL("$API/releases/latest").openConnection() as HttpURLConnection).apply {
-            setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/vnd.github+json")
             connectTimeout = 10_000
             readTimeout = 20_000
         }
         try {
-            if (conn.responseCode == 404) return@withContext null
+            if (conn.responseCode == 404) throw EmbyException("Keine Versionen auf GitHub gefunden (Repository privat?)")
             if (conn.responseCode !in 200..299) throw EmbyException("GitHub antwortet mit ${conn.responseCode}")
             val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             prefs(context).edit { putLong("lastCheck", System.currentTimeMillis()) }
@@ -125,13 +124,12 @@ object Updater {
     }
 
     /**
-     * GitHub leitet auf einen Speicher-Link um, der KEINEN Schlüssel mehr haben darf –
-     * deshalb wird die Weiterleitung von Hand verfolgt.
+     * GitHub leitet auf einen Speicher-Link um. Die Weiterleitung wird von Hand verfolgt,
+     * damit nur https-Adressen angenommen werden.
      */
     private suspend fun fetch(url: String, target: File, size: Long, onProgress: (Float) -> Unit) {
         val first = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
-            setRequestProperty("Authorization", "Bearer ${BuildConfig.UPDATE_TOKEN}")
             setRequestProperty("Accept", "application/octet-stream")
             connectTimeout = 15_000
             readTimeout = 30_000
