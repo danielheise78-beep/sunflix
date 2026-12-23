@@ -241,6 +241,8 @@ class VideoPlayerActivity : ComponentActivity() {
                         for (i in 0 until group.length) {
                             if (seen == wantedOrdinal) {
                                 appliedAudioOrdinal = true
+                                // Kann das Gerät diese Spur nicht, wählt ExoPlayer selbst eine passende in der Wunschsprache
+                                if (!group.isTrackSupported(i)) return
                                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                                     .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, i))
                                     .build()

@@ -87,7 +87,10 @@ object Downloads {
         }
         val baseName = safe(if (item.type == "Episode") "${item.seriesName ?: ""} - ${item.subtitle ?: ""} - ${item.name}" else "${item.name}${item.year?.let { " ($it)" } ?: ""}")
         val target = File(dir(), "$baseName.$ext")
-        val url = if (compact) client.compactDownloadUrl(item, source) else client.discUrl(item)
+        val url = if (compact) client.compactDownloadUrl(
+            item, source,
+            Settings(context).let { s -> source?.resolveTrack(s.audioPrefFor(item.id, item.seriesId), s.audioLanguage)?.streamIndex }
+        ) else client.discUrl(item)
 
         val poster = item.coverImage?.let { (imgId, tag) ->
             runCatching {

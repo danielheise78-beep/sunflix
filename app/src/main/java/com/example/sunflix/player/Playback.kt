@@ -58,7 +58,7 @@ object Playback {
                 val settings = Settings(context)
                 val source = client.mediaSource(item.id)
                 val pref = settings.audioPrefFor(item.id, item.seriesId)
-                val chosenTrack = pickTrack(source, pref)
+                val chosenTrack = source?.resolveTrack(pref, settings.audioLanguage)
                 val effectiveSource = chosenTrack?.let { source?.withTrack(it) } ?: source
                 // Externe Text-Untertitel (z. B. .srt neben der Datei) – sonst sieht ExoPlayer sie nicht
                 val external = runCatching { client.subtitleTracks(item.id) }.getOrDefault(emptyList())
@@ -69,8 +69,8 @@ object Playback {
                 val verdict = com.example.sunflix.data.CodecSupport.check(context, effectiveSource)
                 start(
                     context, client, item, startMs, effectiveSource, ArrayList(external), bitrate, verdict,
-                    audioStreamIndex = chosenTrack?.streamIndex ?: pref?.streamIndex,
-                    audioOrdinal = chosenTrack?.audioOrdinal ?: pref?.audioOrdinal ?: -1,
+                    audioStreamIndex = chosenTrack?.streamIndex,
+                    audioOrdinal = chosenTrack?.audioOrdinal ?: -1,
                     audioLang = chosenTrack?.language ?: pref?.language,
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -95,25 +95,20 @@ object Playback {
                 val item = client.item(program.entry.id)
                 val source = client.mediaSource(item.id)
                 val offset = program.offsetAt(System.currentTimeMillis())
+                val settings = Settings(context)
+                val track = source?.resolveTrack(settings.audioPrefFor(item.id, item.seriesId), settings.audioLanguage)
                 context.startActivity(
                     VideoPlayerActivity.intent(
                         context, client.directStreamUrl(item, source), "${channel.emoji} ${channel.name} · ${item.name}",
-                        client.hlsUrl(item, source = source), offset, item.id,
-                        vlcUrl = client.directStreamUrl(item, source), channelId = channel.id
+                        client.hlsUrl(item, source = source, audioStreamIndex = track?.streamIndex), offset, item.id,
+                        vlcUrl = client.directStreamUrl(item, source), channelId = channel.id,
+                        audioOrdinal = track?.audioOrdinal ?: -1, audioLang = track?.language
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).withSubtitles(context, item.id)
                 )
             } catch (e: Exception) {
                 Toast.makeText(context, "Sender konnte nicht starten: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
-    }
-
-    private fun pickTrack(source: MediaSourceInfo?, pref: Settings.AudioTrackPref?): com.example.sunflix.data.AudioTrackInfo? {
-        if (pref == null || source == null || source.audioTracks.isEmpty()) return null
-        return source.audioTracks.firstOrNull { it.streamIndex == pref.streamIndex }
-            ?: source.audioTracks.firstOrNull { it.audioOrdinal == pref.audioOrdinal && (pref.language == null || it.language == pref.language) }
-            ?: pref.language?.let { lang -> source.audioTracks.firstOrNull { it.language.equals(lang, true) } }
-            ?: source.audioTracks.getOrNull(pref.audioOrdinal)
     }
 
     private fun start(
@@ -179,14 +174,15 @@ object Playback {
         scope.launch {
             try {
                 val source = client.mediaSource(item.id)
-                val pref = Settings(context).audioPrefFor(item.id, item.seriesId)
-                val chosen = pickTrack(source, pref)
+                val settings = Settings(context)
+                val pref = settings.audioPrefFor(item.id, item.seriesId)
+                val chosen = source?.resolveTrack(pref, settings.audioLanguage)
                 launchIntent(
                     context,
                     VlcPlayerActivity.intent(
                         context, client.directStreamUrl(item, source), item.name,
                         discMode = false, startMs = startMs, itemId = item.id,
-                        audioOrdinal = chosen?.audioOrdinal ?: pref?.audioOrdinal ?: -1,
+                        audioOrdinal = chosen?.audioOrdinal ?: -1,
                         audioLang = chosen?.language ?: pref?.language,
                     ).withSubtitles(context, item.id)
                 )

@@ -693,9 +693,10 @@ class EmbyClient(
             (token?.let { "&$keyName=$it" } ?: "")
 
     /** Kleinere Download-Version: vom Server auf H.264 720p ~2 Mbit/s umgewandelt. */
-    fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null): String =
+    fun compactDownloadUrl(item: EmbyItem, source: MediaSourceInfo? = null, audioStreamIndex: Int? = null): String =
         "$api/Videos/${item.id}/stream.mp4?" + (source?.let { "MediaSourceId=${it.id}&" } ?: "") +
             "VideoCodec=h264&AudioCodec=aac&VideoBitrate=2000000&AudioBitrate=128000&MaxAudioChannels=2" +
+            (audioStreamIndex?.let { "&AudioStreamIndex=$it" } ?: "") +
             "&MaxWidth=1280&MaxHeight=720&DeviceId=$deviceId" + (token?.let { "&$keyName=$it" } ?: "")
 
     /**
@@ -751,6 +752,37 @@ data class AudioTrackInfo(
                 ?: code.uppercase()
         }
 
+    /** Passt die Spur zur gewünschten Sprache? Ohne Sprachangabe in der Datei zählt der Spurname. */
+    fun isLanguage(want: String): Boolean {
+        val codes = languageCodes(want)
+        val own = language?.trim()?.lowercase()?.substringBefore('-')?.takeIf { it.isNotBlank() && it != "und" }
+        if (own != null) return own in codes
+        val name = "${title.orEmpty()} ${displayTitle.orEmpty()}".lowercase()
+        return name.split(Regex("[^\\p{L}]+")).any { it in codes }
+    }
+
+    /** Kommentar- und Hörfilm-Spuren nie von selbst nehmen, wenn es eine normale Spur gibt. */
+    private val isExtra: Boolean
+        get() = "${title.orEmpty()} ${displayTitle.orEmpty()}".lowercase().let { n ->
+            listOf("kommentar", "commentary", "audiodeskription", "audio description", "hörfilm", "descriptive").any { it in n }
+        }
+
+    companion object {
+        private fun languageCodes(lang: String): Set<String> = when (val l = lang.trim().lowercase().substringBefore('-')) {
+            "de", "deu", "ger" -> setOf("de", "deu", "ger", "deutsch", "german")
+            "en", "eng" -> setOf("en", "eng", "englisch", "english")
+            "fr", "fra", "fre" -> setOf("fr", "fra", "fre")
+            "es", "spa" -> setOf("es", "spa")
+            "it", "ita" -> setOf("it", "ita")
+            "ja", "jpn" -> setOf("ja", "jpn")
+            else -> setOf(l)
+        }
+
+        /** Beste Spur zuerst: normale vor Kommentar/Hörfilm, dann Standardspur, sonst Reihenfolge der Datei. */
+        internal val BEST_FIRST: Comparator<AudioTrackInfo> =
+            compareBy<AudioTrackInfo>({ it.isExtra }, { !it.isDefault }, { it.audioOrdinal })
+    }
+
     val shortLabel: String
         get() {
             val base = languageLabel ?: title?.takeIf { it.isNotBlank() } ?: "Spur ${audioOrdinal + 1}"
@@ -788,6 +820,32 @@ data class MediaSourceInfo(
         audioChannels = track.channels ?: audioChannels,
         audioProfile = track.profile ?: audioProfile,
     )
+
+    /** Beste Tonspur in der gewünschten Sprache; null = keine vorhanden oder „Original“ gewählt. */
+    fun trackForLanguage(lang: String): AudioTrackInfo? =
+        if (lang.isBlank() || lang == "orig") null
+        else audioTracks.filter { it.isLanguage(lang) }.minWithOrNull(AudioTrackInfo.BEST_FIRST)
+
+    /**
+     * Tonspur für die Wiedergabe: eigene Auswahl am Titel/an der Serie, sonst die Sprache aus den Einstellungen (Deutsch).
+     * Bei Serien zählt die Sprache mehr als die Spurnummer, weil die Reihenfolge je Folge anders sein kann.
+     */
+    fun resolveTrack(pref: Settings.AudioTrackPref?, defaultLang: String): AudioTrackInfo? {
+        if (pref == null) return trackForLanguage(defaultLang)
+        val lang = pref.language
+            ?: return audioTracks.firstOrNull { it.streamIndex == pref.streamIndex }
+                ?: audioTracks.getOrNull(pref.audioOrdinal)
+                ?: trackForLanguage(defaultLang)
+        return audioTracks.firstOrNull { it.streamIndex == pref.streamIndex && it.isLanguage(lang) }
+            ?: audioTracks.firstOrNull { it.audioOrdinal == pref.audioOrdinal && it.isLanguage(lang) }
+            ?: trackForLanguage(lang)
+            ?: trackForLanguage(defaultLang)
+    }
+
+    /** Tonspuren für die Anzeige: gewünschte Sprache zuerst, Rest wie in der Datei. */
+    fun tracksFor(lang: String): List<AudioTrackInfo> =
+        if (lang.isBlank() || lang == "orig") audioTracks else audioTracks.sortedBy { !it.isLanguage(lang) }
+
     val isHdr: Boolean get() = videoRange?.let { it.contains("HDR", true) || it.contains("DOVI", true) || it.contains("HLG", true) } == true
     val isDolbyVision: Boolean get() = videoRange?.contains("DOVI", true) == true || videoProfile?.contains("dolby", true) == true
 }

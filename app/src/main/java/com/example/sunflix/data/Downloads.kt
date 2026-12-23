@@ -121,7 +121,10 @@ object Downloads {
             }.getOrNull()
         }
 
-        val url = if (compact) client.compactDownloadUrl(item, source) else client.discUrl(item)
+        val url = if (compact) client.compactDownloadUrl(
+            item, source,
+            Settings(context).let { s -> source?.resolveTrack(s.audioPrefFor(item.id, item.seriesId), s.audioLanguage)?.streamIndex }
+        ) else client.discUrl(item)
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(item.name)
             .setDescription("Sunflix – " + if (compact) "kompakt" else "Original")

@@ -167,10 +167,7 @@ private fun DetailContent(
             // Technik-Info: Format und ob direkt abgespielt werden kann (berücksichtigt gewählte Tonspur)
             if (isVideo) {
                 src.valueOrNull?.let { s ->
-                    val chosen = audioPref?.let { pref ->
-                        s.audioTracks.firstOrNull { it.streamIndex == pref.streamIndex }
-                            ?: s.audioTracks.firstOrNull { it.audioOrdinal == pref.audioOrdinal && (pref.language == null || it.language == pref.language) }
-                    }
+                    val chosen = s.resolveTrack(audioPref, settings.audioLanguage)
                     val eff = chosen?.let { s.withTrack(it) } ?: s
                     val verdict = com.example.sunflix.data.CodecSupport.check(context, eff)
                     val res = eff.height?.let { h -> when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; else -> "${h}p" } }
@@ -297,8 +294,14 @@ fun AudioTrackSelector(
     modifier: Modifier = Modifier,
 ) {
     val tv = isTvDevice()
-    val tracks = sourceState.valueOrNull?.audioTracks.orEmpty()
+    val context = LocalContext.current
+    val lang = remember(context) { Settings(context).audioLanguage }
+    val source = sourceState.valueOrNull
+    val tracks = source?.tracksFor(lang).orEmpty()
+    // Diese Spur läuft wirklich: eigene Auswahl, sonst Deutsch (bzw. die Sprache aus den Einstellungen)
+    val active = source?.resolveTrack(selected, lang)
     val currentLabel = when {
+        active != null -> active.shortLabel
         selected != null -> selected.label
         sourceState is Load.Loading -> "Lade Tonspuren …"
         tracks.isEmpty() -> "Standard (Einstellungen)"
@@ -339,9 +342,7 @@ fun AudioTrackSelector(
                 )
             }
             items(tracks, key = { it.streamIndex }) { t ->
-                val isSelected = selected != null &&
-                    (t.streamIndex == selected.streamIndex ||
-                        (t.audioOrdinal == selected.audioOrdinal && (selected.language == null || t.language == selected.language)))
+                val isSelected = selected != null && t.streamIndex == active?.streamIndex
                 PillButton(
                     text = (if (isSelected) "✓ " else "") + t.shortLabel,
                     onClick = { onSelect(t) },

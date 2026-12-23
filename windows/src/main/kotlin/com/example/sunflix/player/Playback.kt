@@ -37,10 +37,12 @@ object Playback {
 
     fun close() { current = null; closedCounter++; com.example.sunflix.data.DataRefresh.bump() }
 
-    private fun languageOptions(context: Context, item: EmbyItem? = null): List<String> {
+    private fun languageOptions(
+        context: Context, item: EmbyItem? = null, track: com.example.sunflix.data.AudioTrackInfo? = null, singleTrack: Boolean = false,
+    ): List<String> {
         val s = Settings(context)
         val pref = item?.let { s.audioPrefFor(it.id, it.seriesId) }
-        val audioLang = pref?.language ?: s.audioLanguage
+        val audioLang = track?.language ?: pref?.language ?: s.audioLanguage
         return buildList {
             when (audioLang.lowercase()) {
                 "de", "deu", "ger" -> add(":audio-language=deu,ger,de")
@@ -48,7 +50,8 @@ object Playback {
                 "orig" -> Unit
                 else -> if (audioLang.isNotBlank()) add(":audio-language=$audioLang")
             }
-            if (pref != null && pref.audioOrdinal >= 0) add(":audio-track=${pref.audioOrdinal}")
+            // Vom Server umgewandelt: enthält nur noch die gewählte Spur
+            if (track != null && !singleTrack) add(":audio-track=${track.audioOrdinal}")
             when (s.subtitleMode) { "de" -> add(":sub-language=deu,ger,de"); "en" -> add(":sub-language=eng,en") }
         }
     }
@@ -88,18 +91,22 @@ object Playback {
         scope.launch {
             try {
                 val sub = subtitleFor(context, client, item)
-                val source = if (local == null) client.mediaSource(item.id) else null
+                val media = client.mediaSource(item.id)
+                val source = if (local == null) media else null
+                val settings = Settings(context)
+                val track = media?.resolveTrack(settings.audioPrefFor(item.id, item.seriesId), settings.audioLanguage)
                 val bitrate = if (local == null) com.example.sunflix.data.NetSpeed.bitrateFor(context, client, source) else 0
                 val url = when {
                     local != null -> File(local).toURI().toString()
                     item.isDiscFolder -> {
                         Toast.makeText(context, "Menüs nur bei ISO oder mit Pfad-Ersetzung – Hauptfilm wird abgespielt", Toast.LENGTH_LONG).show()
-                        client.hlsUrl(item, 20_000_000, client.mediaSource(item.id))
+                        client.hlsUrl(item, 20_000_000, media, audioStreamIndex = track?.streamIndex)
                     }
-                    bitrate > 0 -> client.hlsUrl(item, bitrate, source)
+                    bitrate > 0 -> client.hlsUrl(item, bitrate, source, audioStreamIndex = track?.streamIndex)
                     else -> client.directStreamUrl(item, source)
                 }
-                current = PlayRequest(url, title, item.id, startMs, subtitleFile = sub, options = langs)
+                current = PlayRequest(url, title, item.id, startMs, subtitleFile = sub,
+                    options = languageOptions(context, item, track, singleTrack = local == null && (item.isDiscFolder || bitrate > 0)))
             } catch (e: Exception) {
                 Toast.makeText(context, "Abspielen fehlgeschlagen: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -133,11 +140,14 @@ object Playback {
             }
             try {
                 val item = client.item(program.entry.id)
+                val media = client.mediaSource(item.id)
+                val settings = Settings(context)
+                val track = media?.resolveTrack(settings.audioPrefFor(item.id, item.seriesId), settings.audioLanguage)
                 val url = localPath(context, item)?.let { File(it).toURI().toString() }
-                    ?: client.directStreamUrl(item, client.mediaSource(item.id))
+                    ?: client.directStreamUrl(item, media)
                 current = PlayRequest(
                     url, "${channel.emoji} ${channel.name} · ${item.name}", item.id,
-                    program.offsetAt(System.currentTimeMillis()), options = languageOptions(context)
+                    program.offsetAt(System.currentTimeMillis()), options = languageOptions(context, item, track)
                 )
             } catch (e: Exception) {
                 Toast.makeText(context, "Sender konnte nicht starten: ${e.message}", Toast.LENGTH_LONG).show()
