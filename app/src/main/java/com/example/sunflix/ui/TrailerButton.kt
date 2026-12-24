@@ -49,12 +49,13 @@ import com.example.sunflix.ui.theme.SunYellow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** „Trailer“: spielt sofort den deutschen Trailer; ist er nicht eindeutig zu finden, erscheint eine Auswahl. */
+/** „Trailer“ wie bei Emby: ein Druck spielt ab, bevorzugt deutsch. Lief nur der Originaltrailer, erscheint daneben die Suche nach dem deutschen. */
 @Composable
 fun TrailerButton(client: EmbyClient, item: EmbyItem) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
+    var original by remember(item.id) { mutableStateOf<TrailerResult?>(null) }
     var choice by remember(item.id) { mutableStateOf<TrailerResult?>(null) }
 
     fun play(t: Trailer) {
@@ -67,7 +68,13 @@ fun TrailerButton(client: EmbyClient, item: EmbyItem) {
             try {
                 val r = Trailers(context, client).find(item)
                 when {
-                    r.best != null -> play(r.best)
+                    r.best != null -> {
+                        if (!r.best.german) {
+                            original = r
+                            Toast.makeText(context, "Kein deutscher Trailer hinterlegt – spiele den vorhandenen", Toast.LENGTH_SHORT).show()
+                        }
+                        play(r.best)
+                    }
                     r.others.isNotEmpty() -> choice = r
                     // Im Kindermodus nicht ins offene YouTube schicken
                     KidsMode.active -> Toast.makeText(context, "Kein Trailer gefunden", Toast.LENGTH_SHORT).show()
@@ -81,6 +88,7 @@ fun TrailerButton(client: EmbyClient, item: EmbyItem) {
             } finally { busy = false }
         }
     })
+    original?.takeIf { !KidsMode.active }?.let { r -> PillButton("Deutschen Trailer suchen", { YouTube.openSearch(context, r.search) }) }
     choice?.let { r -> TrailerDialog(r, onPlay = { choice = null; play(it) }, onSearch = { choice = null; YouTube.openSearch(context, r.search) }, onDismiss = { choice = null }) }
 }
 

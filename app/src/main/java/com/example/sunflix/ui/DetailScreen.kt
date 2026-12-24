@@ -154,10 +154,10 @@ private fun DetailContent(
                     focusRequester = playFocus
                 )
                 if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
+                if (item.type == "Movie") TrailerButton(client, item)
                 MoreButton(more) { more = !more }
             }
             MorePanel(more) {
-                if (item.type == "Movie") TrailerButton(client, item)
                 DownloadSection(client, item)
                 if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))

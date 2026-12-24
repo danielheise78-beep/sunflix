@@ -24,12 +24,13 @@ data class Trailer(
     val duration: String? = null,
 )
 
-/** [best] = eindeutig der deutsche Trailer; sonst stehen die Kandidaten in [others]. */
+/** [best] = sofort abspielen (deutsch oder, wie bei Emby, der hinterlegte); sonst stehen unsichere Treffer in [others]. */
 data class TrailerResult(val best: Trailer?, val others: List<Trailer>, val search: String)
 
 /**
  * 🎞 Deutschen Trailer zu einem Film oder einer Serie finden:
- * 1. Datei auf dem Server, 2. die in Emby bzw. Seerr hinterlegten Trailer, 3. Suche auf YouTube (Schlüssel im Sunflix-Server).
+ * 1. deutsche Datei auf dem Server, 2. KinoCheck (deutsche Kinotrailer, ohne Schlüssel), 3. die in Emby bzw. Seerr hinterlegten Trailer,
+ * 4. nur mit YouTube-Schlüssel im Sunflix-Server: Suche auf YouTube. Gibt es keinen deutschen, läuft wie bei Emby der hinterlegte.
  */
 class Trailers(private val context: Context, private val client: EmbyClient) {
 
@@ -58,16 +59,30 @@ class Trailers(private val context: Context, private val client: EmbyClient) {
             attempt { SeerrClient.fromSettings(Settings(context))?.trailers(if (series) "tv" else "movie", id) }
                 ?.forEach { (key, name) -> known.putIfAbsent(key, name) }
         }
-        val stored = describe(known)
-        val found = stored.firstOrNull { it.german } ?: run {
+        val kino = attempt { kinoCheck(info, series) }
+        val stored = if (kino == null) describe(known) else emptyList()
+        val found = kino ?: stored.firstOrNull { it.german } ?: run {
             val hits = if (YouTube.available) attempt { YouTube.search(search) }.orEmpty() else emptyList()
             val rated = hits.mapNotNull { v -> rate(v, names, item.year)?.let { v to it } }
             rated.filter { it.second.sure && it.second.german }.maxByOrNull { it.second.points }?.first?.let { trailer(it, true) }
-                ?: return TrailerResult(null, (local + stored + rated.sortedByDescending { it.second.points }.map { (v, r) -> trailer(v, r.german) })
+                ?: if (rated.none { it.second.german } && (local + stored).isNotEmpty()) return TrailerResult((local + stored).first(), emptyList(), search)
+                else return TrailerResult(null, (local + stored + rated.sortedByDescending { it.second.points }.map { (v, r) -> trailer(v, r.german) })
                     .distinctBy { it.videoId ?: it.local?.id }.sortedByDescending { it.german }.take(8), search)
         }
         prefs.edit().putString(item.id, JSONObject().put("id", found.videoId).put("n", found.title).put("t", System.currentTimeMillis()).toString()).apply()
         return TrailerResult(found, emptyList(), search)
+    }
+
+    /** Freie Trailer-Auskunft von KinoCheck über die TMDB- bzw. IMDb-Kennung (1000 Anfragen am Tag ohne Schlüssel). */
+    private suspend fun kinoCheck(info: EmbyClient.TrailerInfo, series: Boolean): Trailer? = withContext(Dispatchers.IO) {
+        val id = info.tmdbId?.let { "tmdb_id=$it" } ?: info.imdbId?.let { "imdb_id=$it" } ?: return@withContext null
+        val conn = URL("https://api.kinocheck.com/${if (series) "shows" else "movies"}?$id&language=de&categories=Trailer").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 8_000; conn.readTimeout = 8_000
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", "Sunflix/${com.example.sunflix.BuildConfig.VERSION_NAME} (https://github.com/${com.example.sunflix.BuildConfig.GITHUB_REPO})")
+            if (conn.responseCode != 200) null else fromKinoCheck(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally { conn.disconnect() }
     }
 
     /** Titel und Sprache der hinterlegten Videos; gelöschte fallen weg. */
@@ -78,23 +93,24 @@ class Trailers(private val context: Context, private val client: EmbyClient) {
             return list.map { v -> trailer(v, isGerman(v.title, v.audioLanguage) || isGerman(known[v.id].orEmpty(), v.audioLanguage)) }
         }
         return coroutineScope {
-            ids.map { id -> async(Dispatchers.IO) { oEmbed(id)?.let { (title, channel) ->
+            ids.map { id -> async(Dispatchers.IO) { oEmbed(id, known[id].orEmpty())?.let { (title, channel) ->
                 Trailer(title, isGerman(title, null) || isGerman(known[id].orEmpty(), null), videoId = id, channel = channel)
             } } }.awaitAll().filterNotNull()
         }
     }
 
-    /** Öffentliche YouTube-Auskunft ohne Schlüssel: Titel und Kanal. null = gelöscht, privat oder nicht erreichbar. */
-    private suspend fun oEmbed(id: String): Pair<String, String?>? = withContext(Dispatchers.IO) {
+    /** Öffentliche YouTube-Auskunft ohne Schlüssel: Titel und Kanal. null = gelöscht oder privat; keine Antwort = [name] aus Emby. */
+    private suspend fun oEmbed(id: String, name: String): Pair<String, String?>? = withContext(Dispatchers.IO) {
+        val unknown: Pair<String, String?> = name.ifBlank { "Trailer" } to null
         runCatching {
             val watch = URLEncoder.encode("https://www.youtube.com/watch?v=$id", "UTF-8")
             val conn = URL("https://www.youtube.com/oembed?format=json&url=$watch").openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = 8_000; conn.readTimeout = 8_000
-                if (conn.responseCode != 200) null
+                if (conn.responseCode in listOf(400, 403, 404)) null else if (conn.responseCode != 200) unknown
                 else JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).let { it.getString("title") to it.optString("author_name").ifBlank { null } }
             } finally { conn.disconnect() }
-        }.getOrNull()
+        }.getOrDefault(unknown)
     }
 
     private fun trailer(v: YtVideo, german: Boolean) = Trailer(v.title, german, videoId = v.id, channel = v.channel, duration = v.duration)
@@ -111,6 +127,14 @@ class Trailers(private val context: Context, private val client: EmbyClient) {
         fun forget(context: Context, videoId: String) {
             val prefs = context.applicationContext.getSharedPreferences("sunflix_trailers", Context.MODE_PRIVATE)
             prefs.all.filterValues { (it as? String)?.contains("\"$videoId\"") == true }.keys.forEach { prefs.edit().remove(it).apply() }
+        }
+
+        internal fun fromKinoCheck(text: String): Trailer? {
+            val o = JSONObject(text)
+            val videos = o.optJSONArray("videos")
+            return (listOf(o.optJSONObject("trailer")) + (0 until (videos?.length() ?: 0)).map { videos!!.optJSONObject(it) }).filterNotNull()
+                .firstOrNull { it.optString("language") == "de" && Regex("[\\w-]{11}").matches(it.optString("youtube_video_id")) }
+                ?.let { Trailer(it.optString("title"), true, videoId = it.getString("youtube_video_id"), channel = "KinoCheck") }
         }
 
         internal fun videoId(url: String): String? =

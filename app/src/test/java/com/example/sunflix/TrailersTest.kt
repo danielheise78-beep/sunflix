@@ -65,4 +65,12 @@ class TrailersTest {
         val teaser = rate("Dune Teaser German Deutsch", "Dune", 2021)!!
         assertTrue(de.points > en.points); assertTrue(de.points > teaser.points)
     }
+
+    @Test fun `KinoCheck-Antwort`() {
+        val v = """{"id":"v6tc","type":"video","youtube_video_id":"RYp8xMRaIMQ","title":"DUNE Trailer German Deutsch (2021)","language":"%s","categories":["Trailer"]}"""
+        Trailers.fromKinoCheck("""{"id":"a","tmdb_id":438631,"language":"de","trailer":${v.format("de")},"videos":[]}""")!!.let { assertEquals("RYp8xMRaIMQ", it.videoId); assertTrue(it.german) }
+        assertNotNull(Trailers.fromKinoCheck("""{"trailer":null,"videos":[${v.format("de")}]}"""))
+        assertNull(Trailers.fromKinoCheck("""{"trailer":${v.format("en")},"videos":[]}"""))
+        assertNull(Trailers.fromKinoCheck("""{"title":"Kevin - Allein zu Haus","trailer":null,"videos":[]}""")); assertNull(Trailers.fromKinoCheck("""{"trailer":null}"""))
+    }
 }

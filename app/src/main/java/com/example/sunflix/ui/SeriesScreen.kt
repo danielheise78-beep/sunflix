@@ -188,11 +188,11 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
                     focusRequester = playFocus
                 )
             }
+            TrailerButton(client, s)
             MoreButton(more) { more = !more }
         }
         if (mapOpen) FilmMapDialog(client, s.id, s.name) { mapOpen = false }
         MorePanel(more) {
-            TrailerButton(client, s)
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })
