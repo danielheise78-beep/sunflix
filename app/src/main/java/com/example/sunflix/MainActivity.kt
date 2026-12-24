@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         enterFullscreen()
         com.example.sunflix.data.ServerKind.init(this)
+        com.example.sunflix.data.VersionChoice.init(this)
         val store = SessionStore(this)
         SkinState.setting = com.example.sunflix.data.Settings(this).skin
         com.example.sunflix.data.KidsMode.load(com.example.sunflix.data.Settings(this))

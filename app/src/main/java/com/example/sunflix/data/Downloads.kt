@@ -99,7 +99,7 @@ object Downloads {
         val source = client.mediaSource(item.id)
         val rawExt = when {
             compact -> "mp4"
-            item.isIso -> "iso"
+            item.withVersion(source).isIso -> "iso"
             else -> source?.container ?: item.path?.substringAfterLast('.', "mkv")?.lowercase() ?: "mkv"
         }
         val ext = rawExt.replace(Regex("[^a-zA-Z0-9]"), "").ifBlank { "mkv" }
@@ -124,7 +124,7 @@ object Downloads {
         val url = if (compact) client.compactDownloadUrl(
             item, source,
             Settings(context).let { s -> source?.resolveTrack(s.audioPrefFor(item.id, item.seriesId), s.audioLanguage)?.streamIndex }
-        ) else client.discUrl(item)
+        ) else client.discUrl(item, source)
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(item.name)
             .setDescription("Sunflix – " + if (compact) "kompakt" else "Original")
@@ -141,7 +141,7 @@ object Downloads {
             type = item.type,
             rating = item.officialRating,
             runtimeMs = item.runTimeTicks?.div(10_000) ?: 0L,
-            iso = item.isIso && !compact,
+            iso = item.withVersion(source).isIso && !compact,
             compact = compact,
             downloadId = id,
             filePath = target.absolutePath,

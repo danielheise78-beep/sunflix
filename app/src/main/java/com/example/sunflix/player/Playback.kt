@@ -38,25 +38,31 @@ object Playback {
         return this
     }
 
-    fun play(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L, skipCinema: Boolean = false) {
+    fun play(context: Context, client: EmbyClient, title: EmbyItem, startMs: Long = 0L, skipCinema: Boolean = false) {
         // Heruntergeladen? Dann immer die lokale Datei (kein Netz nötig)
-        com.example.sunflix.data.Downloads.find(context, item.id)?.let { entry ->
-            if (com.example.sunflix.data.Downloads.completedFile(context, item.id) != null) {
+        com.example.sunflix.data.Downloads.find(context, title.id)?.let { entry ->
+            if (com.example.sunflix.data.Downloads.completedFile(context, title.id) != null) {
                 playOffline(context, entry, startMs)
                 return
             }
         }
         // ISO braucht keine Medienquelle – direkt starten
-        if (item.isIso) {
+        if (title.isIso && com.example.sunflix.data.VersionChoice[title.id] == null) {
             context.startActivity(
-                VlcPlayerActivity.intent(context, client.discUrl(item), item.name, discMode = true, startMs = startMs, itemId = item.id)
+                VlcPlayerActivity.intent(context, client.discUrl(title), title.name, discMode = true, startMs = startMs, itemId = title.id)
             )
             return
         }
         scope.launch {
             try {
                 val settings = Settings(context)
-                val source = client.mediaSource(item.id)
+                val source = client.mediaSource(title.id)
+                // Gewählte Version (4K, 1080p …) – kann auch eine Disc sein
+                val item = title.withVersion(source)
+                if (item.isIso) {
+                    launchIntent(context, VlcPlayerActivity.intent(context, client.discUrl(item, source), item.name, discMode = true, startMs = startMs, itemId = item.id))
+                    return@launch
+                }
                 val pref = settings.audioPrefFor(item.id, item.seriesId)
                 val chosenTrack = source?.resolveTrack(pref, settings.audioLanguage)
                 val effectiveSource = chosenTrack?.let { source?.withTrack(it) } ?: source

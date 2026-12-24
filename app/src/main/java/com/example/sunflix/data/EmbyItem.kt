@@ -58,6 +58,11 @@ data class EmbyItem(
     /** Hier geht es beim Abspielen weiter; 0 = von vorne */
     val startMs: Long get() = if (canResume) resumeMs else 0L
 
+    /** Angaben der gewählten Version übernehmen: Eine andere Datei kann eine Disc sein oder woanders liegen. */
+    fun withVersion(source: MediaSourceInfo?): EmbyItem =
+        if (source == null || !source.alternate) this
+        else copy(videoType = source.videoType ?: "VideoFile", isoType = source.isoType, path = source.path)
+
     /** 4K / 1080p / 720p / SD für die Plakette */
     val resLabel: String?
         get() {

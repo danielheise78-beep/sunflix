@@ -1,5 +1,7 @@
 package com.example.sunflix.data
 
+import androidx.compose.ui.graphics.asImageBitmap
+
 /** Android-Version (der Windows-Client ersetzt diese Datei durch seine eigene). */
 object Platform {
     const val isDesktop = false
@@ -15,6 +17,15 @@ object Platform {
 
     /** Soll „5× Zurück“ die App beenden? (Windows: nein, dort schließt man das Fenster) */
     const val backExits = true
+
+    /** JPEG/PNG dekodieren – auf Wunsch nur einen Ausschnitt (spart bei Kachelbildern viel Speicher). */
+    fun decodeImage(bytes: ByteArray, x: Int = 0, y: Int = 0, w: Int = 0, h: Int = 0): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+        val bmp = if (w <= 0 || h <= 0) android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        else @Suppress("DEPRECATION") android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false).let { d ->
+            try { d?.decodeRegion(android.graphics.Rect(x, y, x + w, y + h), null) } finally { d?.recycle() }
+        }
+        bmp?.let { it.asImageBitmap() }
+    }.getOrNull()
 
     private var theme: android.media.MediaPlayer? = null
     private var fade: android.animation.ValueAnimator? = null

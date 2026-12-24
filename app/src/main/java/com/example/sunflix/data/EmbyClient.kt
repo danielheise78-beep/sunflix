@@ -524,43 +524,37 @@ class EmbyClient(
      */
     suspend fun mediaSource(itemId: String): MediaSourceInfo? = runCatching {
         val o = JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources"))
-        val src = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: return@runCatching null
-        val streams = src.optJSONArray("MediaStreams")
-        val all = (0 until (streams?.length() ?: 0)).map { streams!!.getJSONObject(it) }
-        val video = all.firstOrNull { it.optString("Type") == "Video" }
-        val audios = all.filter { it.optString("Type") == "Audio" }
-        val audio = audios.firstOrNull { it.optBoolean("IsDefault") } ?: audios.firstOrNull()
-        val tracks = audios.mapIndexed { idx, a ->
-            AudioTrackInfo(
-                streamIndex = a.optInt("Index", idx),
-                audioOrdinal = idx,
-                language = a.str("Language")?.lowercase(),
-                title = a.str("Title"),
-                displayTitle = a.str("DisplayTitle"),
-                codec = a.str("Codec")?.lowercase(),
-                channels = a.optInt("Channels").takeIf { it > 0 },
-                profile = a.str("Profile"),
-                isDefault = a.optBoolean("IsDefault", false),
-            )
-        }
-        MediaSourceInfo(
-            id = src.str("Id") ?: itemId,
-            container = src.str("Container")?.substringBefore(',')?.lowercase(),
-            bitrate = src.optLong("Bitrate").takeIf { it > 0 },
-            videoCodec = video?.str("Codec")?.lowercase(),
-            videoProfile = video?.str("Profile"),
-            bitDepth = video?.optInt("BitDepth")?.takeIf { it > 0 },
-            width = video?.optInt("Width")?.takeIf { it > 0 },
-            height = video?.optInt("Height")?.takeIf { it > 0 },
-            fps = (video?.optDouble("RealFrameRate")?.takeIf { !it.isNaN() && it > 0 }
-                ?: video?.optDouble("AverageFrameRate")?.takeIf { !it.isNaN() && it > 0 })?.toFloat(),
-            videoRange = video?.str("VideoRange") ?: video?.str("VideoRangeType"),
-            audioCodec = audio?.str("Codec")?.lowercase(),
-            audioChannels = audio?.optInt("Channels")?.takeIf { it > 0 },
-            audioProfile = audio?.str("Profile"),
-            audioTracks = tracks,
-        )
+        mediaSourcesFrom(o, itemId).getOrNull(VersionChoice.indexIn(o, VersionChoice[itemId]))
     }.getOrNull()
+
+    /** Alle Versionen eines Titels (z. B. 4K und 1080p); die erste ist der Standard des Servers. */
+    suspend fun mediaSources(itemId: String): List<MediaSourceInfo> =
+        mediaSourcesFrom(JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=MediaSources")), itemId)
+
+    /** Daten als Bytes holen; null, wenn es sie nicht gibt. */
+    suspend fun fetch(path: String): ByteArray? = withContext(Dispatchers.IO) { runCatching { open(path) { it.readBytes() } }.getOrNull() }
+
+    /** Daten in eine Datei laden (erst vollständig unter Zwischennamen). false = nicht vorhanden oder abgebrochen. */
+    suspend fun fetchTo(path: String, file: java.io.File): Boolean = withContext(Dispatchers.IO) {
+        val part = java.io.File(file.path + ".part")
+        runCatching { open(path) { input -> part.outputStream().use { input.copyTo(it) } }; part.renameTo(file) }
+            .getOrDefault(false).also { if (!it) part.delete() }
+    }
+
+    private fun <T> open(path: String, read: (java.io.InputStream) -> T): T {
+        val conn = URL(api + path).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 30_000
+            if (isJellyfin) conn.setRequestProperty("Authorization", authHeader())
+            else {
+                conn.setRequestProperty("X-Emby-Authorization", authHeader())
+                token?.let { conn.setRequestProperty("X-Emby-Token", it) }
+            }
+            if (conn.responseCode !in 200..299) throw EmbyException("Serverfehler (${conn.responseCode})")
+            return conn.inputStream.use(read)
+        } finally { conn.disconnect() }
+    }
 
     /** Laufende Wiedergaben und verbundene Geräte (alle nur für Administratoren). */
     suspend fun sessions(): List<SessionInfo> = try {
@@ -730,7 +724,13 @@ class EmbyClient(
      * Rohe ISO-Datei für die VLC-Engine (mit Menü).
      * Der Emby-Benutzer braucht dafür die Berechtigung „Medien herunterladen“.
      */
-    fun discUrl(item: EmbyItem): String = "$api/Items/${item.id}/Download" + (token?.let { "?$keyName=$it" } ?: "")
+    fun discUrl(item: EmbyItem, source: MediaSourceInfo? = null): String {
+        // Andere Version: Sie ist auf dem Server ein eigener Eintrag
+        val other = source?.takeIf { it.alternate }
+        val id = other?.let { it.itemId ?: if (isJellyfin) it.id else null } ?: item.id
+        return "$api/Items/$id/Download" + listOfNotNull(token?.let { "$keyName=$it" }, other?.let { "mediaSourceId=${it.id}" })
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+    }
 }
 
 /** Sortierungen wie in der Emby-App. defaultDescending = sinnvolle Standardrichtung. */
@@ -744,6 +744,56 @@ enum class SortOption(val label: String, val apiValue: String, val defaultDescen
     DatePlayed("Zuletzt gesehen", "DatePlayed,SortName", true),
     PlayCount("Wiedergaben", "PlayCount,SortName", true),
     Random("Zufällig", "Random", false),
+}
+
+/** Alle „MediaSources“ einer Emby-Antwort. */
+internal fun mediaSourcesFrom(item: JSONObject, itemId: String): List<MediaSourceInfo> {
+    val arr = item.optJSONArray("MediaSources") ?: return emptyList()
+    return (0 until arr.length()).mapNotNull { index ->
+        val src = arr.optJSONObject(index) ?: return@mapNotNull null
+        val streams = src.optJSONArray("MediaStreams")
+        val all = (0 until (streams?.length() ?: 0)).map { streams!!.getJSONObject(it) }
+        val video = all.firstOrNull { it.optString("Type") == "Video" }
+        val audios = all.filter { it.optString("Type") == "Audio" }
+        val audio = audios.firstOrNull { it.optBoolean("IsDefault") } ?: audios.firstOrNull()
+        val tracks = audios.mapIndexed { idx, a ->
+            AudioTrackInfo(
+                streamIndex = a.optInt("Index", idx),
+                audioOrdinal = idx,
+                language = a.str("Language")?.lowercase(),
+                title = a.str("Title"),
+                displayTitle = a.str("DisplayTitle"),
+                codec = a.str("Codec")?.lowercase(),
+                channels = a.optInt("Channels").takeIf { it > 0 },
+                profile = a.str("Profile"),
+                isDefault = a.optBoolean("IsDefault", false),
+            )
+        }
+        MediaSourceInfo(
+            id = src.str("Id") ?: itemId,
+            container = src.str("Container")?.substringBefore(',')?.lowercase(),
+            bitrate = src.optLong("Bitrate").takeIf { it > 0 },
+            videoCodec = video?.str("Codec")?.lowercase(),
+            videoProfile = video?.str("Profile"),
+            bitDepth = video?.optInt("BitDepth")?.takeIf { it > 0 },
+            width = video?.optInt("Width")?.takeIf { it > 0 },
+            height = video?.optInt("Height")?.takeIf { it > 0 },
+            fps = (video?.optDouble("RealFrameRate")?.takeIf { !it.isNaN() && it > 0 }
+                ?: video?.optDouble("AverageFrameRate")?.takeIf { !it.isNaN() && it > 0 })?.toFloat(),
+            videoRange = video?.str("VideoRange") ?: video?.str("VideoRangeType"),
+            audioCodec = audio?.str("Codec")?.lowercase(),
+            audioChannels = audio?.optInt("Channels")?.takeIf { it > 0 },
+            audioProfile = audio?.str("Profile"),
+            audioTracks = tracks,
+            name = src.str("Name"),
+            path = src.str("Path"),
+            sizeBytes = src.optLong("Size").takeIf { it > 0 },
+            itemId = src.str("ItemId"),
+            videoType = src.str("VideoType"),
+            isoType = src.str("IsoType"),
+            alternate = index > 0,
+        )
+    }
 }
 
 /** Sprachkürzel („ger“, „en“ …) → deutscher Name; null, wenn unbekannt oder nicht angegeben. */
@@ -859,7 +909,35 @@ data class MediaSourceInfo(
     val audioChannels: Int? = null,
     val audioProfile: String? = null,
     val audioTracks: List<AudioTrackInfo> = emptyList(),
+    // Versionen eines Titels
+    val name: String? = null,
+    val path: String? = null,
+    val sizeBytes: Long? = null,
+    /** Eintrag auf dem Server, zu dem diese Datei gehört (nur Emby) */
+    val itemId: String? = null,
+    val videoType: String? = null,
+    val isoType: String? = null,
+    /** Nicht die Standard-Version des Servers */
+    val alternate: Boolean = false,
 ) {
+    /** Nach der Breite, weil Breitbildfilme weniger Zeilen haben (1920×800 ist trotzdem 1080p) */
+    val resolutionLabel: String?
+        get() {
+            val w = width ?: 0
+            val h = height ?: 0
+            return when {
+                w <= 0 && h <= 0 -> null
+                w >= 3200 || h >= 2000 -> "4K"
+                w >= 2400 || h >= 1300 -> "1440p"
+                w >= 1800 || h >= 1000 -> "1080p"
+                w >= 1200 || h >= 700 -> "720p"
+                h > 0 -> "${h}p"
+                else -> null
+            }
+        }
+
+    val rangeLabel: String? get() = when { isDolbyVision -> "Dolby Vision"; isHdr -> "HDR"; else -> null }
+
     fun withTrack(track: AudioTrackInfo): MediaSourceInfo = copy(
         audioCodec = track.codec ?: audioCodec,
         audioChannels = track.channels ?: audioChannels,

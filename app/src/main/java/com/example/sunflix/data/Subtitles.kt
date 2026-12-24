@@ -22,7 +22,7 @@ object Subtitles {
 
     /** Liest die Text-Untertitel aus der Emby-Antwort (Bild-Untertitel wie PGS/VobSub gehen nicht). */
     fun tracksFrom(item: JSONObject): List<SubtitleTrack> {
-        val source = item.optJSONArray("MediaSources")?.optJSONObject(0) ?: return emptyList()
+        val source = VersionChoice.sourceOf(item) ?: return emptyList()
         val sourceId = source.optString("Id").ifBlank { item.getString("Id") }
         val streams = source.optJSONArray("MediaStreams") ?: item.optJSONArray("MediaStreams") ?: return emptyList()
         return (0 until streams.length()).mapNotNull { i ->
@@ -44,7 +44,7 @@ object Subtitles {
 
     /** Anzahl der Bild-Untertitel (PGS, VobSub …) – die können weder durchsucht noch übersetzt werden. */
     fun imageTrackCount(item: JSONObject): Int {
-        val source = item.optJSONArray("MediaSources")?.optJSONObject(0) ?: return 0
+        val source = VersionChoice.sourceOf(item) ?: return 0
         val streams = source.optJSONArray("MediaStreams") ?: item.optJSONArray("MediaStreams") ?: return 0
         return (0 until streams.length()).count { i ->
             val s = streams.getJSONObject(i)

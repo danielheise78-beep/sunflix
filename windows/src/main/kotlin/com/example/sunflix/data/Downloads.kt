@@ -82,7 +82,7 @@ object Downloads {
         val source = client.mediaSource(item.id)
         val ext = when {
             compact -> "mp4"
-            item.isIso -> "iso"
+            item.withVersion(source).isIso -> "iso"
             else -> source?.container?.substringBefore(',') ?: item.path?.substringAfterLast('.', "mkv")?.lowercase() ?: "mkv"
         }
         val baseName = safe(if (item.type == "Episode") "${item.seriesName ?: ""} - ${item.subtitle ?: ""} - ${item.name}" else "${item.name}${item.year?.let { " ($it)" } ?: ""}")
@@ -90,7 +90,7 @@ object Downloads {
         val url = if (compact) client.compactDownloadUrl(
             item, source,
             Settings(context).let { s -> source?.resolveTrack(s.audioPrefFor(item.id, item.seriesId), s.audioLanguage)?.streamIndex }
-        ) else client.discUrl(item)
+        ) else client.discUrl(item, source)
 
         val poster = item.coverImage?.let { (imgId, tag) ->
             runCatching {
@@ -107,7 +107,7 @@ object Downloads {
             itemId = item.id,
             name = if (item.type == "Episode") "${item.seriesName ?: ""} – ${item.name}" else item.name,
             subtitle = item.subtitle, type = item.type, rating = item.officialRating,
-            runtimeMs = item.runTimeTicks?.div(10_000) ?: 0L, iso = item.isIso && !compact, compact = compact,
+            runtimeMs = item.runTimeTicks?.div(10_000) ?: 0L, iso = item.withVersion(source).isIso && !compact, compact = compact,
             downloadId = System.currentTimeMillis(), filePath = target.absolutePath, posterPath = poster,
         )
         save(context, list(context).filter { it.itemId != item.id } + entry)

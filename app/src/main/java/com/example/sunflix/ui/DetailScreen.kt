@@ -51,6 +51,8 @@ import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
 import com.example.sunflix.data.MediaSourceInfo
 import com.example.sunflix.data.Settings
+import com.example.sunflix.data.versionDetail
+import com.example.sunflix.data.versionLabel
 import com.example.sunflix.player.Playback
 import com.example.sunflix.ui.theme.Night
 import com.example.sunflix.ui.theme.NightSurface
@@ -83,7 +85,7 @@ fun DetailScreen(
 @Composable
 private fun DetailContent(
     client: EmbyClient,
-    item: EmbyItem,
+    base: EmbyItem,
     onSimilar: ((EmbyItem) -> Unit)?,
     onSceneSearch: ((EmbyItem) -> Unit)?,
     onPerson: ((com.example.sunflix.data.Person) -> Unit)?,
@@ -93,9 +95,21 @@ private fun DetailContent(
     val context = LocalContext.current
     val wide = isWideLayout()
     val tv = isTvDevice()
-    val isVideo = (item.type == "Movie" || item.type == "Episode") && !item.isIso && !item.isDiscFolder
+    val versionRevision = com.example.sunflix.data.VersionChoice.revision
+    val hasSource = base.type == "Movie" || base.type == "Episode"
+    val versions by rememberLoad(base.id, hasSource) { if (hasSource) client.mediaSources(base.id) else emptyList() }
+    val chosen = remember(versions, versionRevision) {
+        versions.valueOrNull?.let { l -> l.firstOrNull { it.id == com.example.sunflix.data.VersionChoice[base.id] } ?: l.firstOrNull() }
+    }
+    // Eine andere Version kann z. B. eine Disc sein
+    val item = remember(base, chosen) { base.withVersion(chosen) }
+    val isVideo = hasSource && !item.isIso && !item.isDiscFolder
     val settings = remember(context) { Settings(context) }
-    val src by rememberLoad(item.id, isVideo) { if (isVideo) client.mediaSource(item.id) else null }
+    val src: Load<MediaSourceInfo?> = when (val v = versions) {
+        is Load.Ok -> Load.Ok(chosen.takeIf { isVideo })
+        is Load.Err -> Load.Err(v.message)
+        else -> Load.Loading
+    }
     var audioPref by remember(item.id, item.seriesId) { mutableStateOf(settings.audioPrefFor(item.id, item.seriesId)) }
     var chaptersOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -167,16 +181,16 @@ private fun DetailContent(
             // Technik-Info: Format und ob direkt abgespielt werden kann (berücksichtigt gewählte Tonspur)
             if (isVideo) {
                 src.valueOrNull?.let { s ->
-                    val chosen = s.resolveTrack(audioPref, settings.audioLanguage)
-                    val eff = chosen?.let { s.withTrack(it) } ?: s
+                    val track = s.resolveTrack(audioPref, settings.audioLanguage)
+                    val eff = track?.let { s.withTrack(it) } ?: s
                     val verdict = com.example.sunflix.data.CodecSupport.check(context, eff)
-                    val res = eff.height?.let { h -> when { h >= 2000 -> "4K"; h >= 1000 -> "1080p"; h >= 700 -> "720p"; else -> "${h}p" } }
+                    val res = eff.resolutionLabel
                     val audio = listOfNotNull(com.example.sunflix.ui.prettyCodec(eff.audioCodec).takeIf { eff.audioCodec != null },
                         eff.audioChannels?.let { c -> when (c) { 8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; else -> "${c} Kan." } }).joinToString(" ")
                     val line = listOfNotNull(
                         res, com.example.sunflix.ui.prettyCodec(eff.videoCodec).takeIf { eff.videoCodec != null },
                         eff.bitDepth?.takeIf { it > 8 }?.let { "$it-Bit" },
-                        when { eff.isDolbyVision -> "Dolby Vision"; eff.isHdr -> "HDR"; else -> null },
+                        eff.rangeLabel,
                         audio.ifBlank { null },
                         eff.bitrate?.let { "%.0f Mbit/s".format(java.util.Locale.GERMANY, it / 1e6) },
                     ).joinToString(" · ")
@@ -204,6 +218,7 @@ private fun DetailContent(
         }
 
         Column(Modifier.padding(horizontal = if (wide) 40.dp else 16.dp).widthIn(max = if (tv) 920.dp else 720.dp)) {
+            VersionSelector(item, versions.valueOrNull.orEmpty(), chosen)
             if (!item.isIso && !item.isDiscFolder) {
                 AudioTrackSelector(
                     sourceState = src,
@@ -330,6 +345,27 @@ fun AudioTrackSelector(
     }
 }
 
+/** Auswahl zwischen mehreren Dateien desselben Titels (4K, 1080p, Director's Cut …). */
+@Composable
+private fun VersionSelector(item: EmbyItem, versions: List<MediaSourceInfo>, chosen: MediaSourceInfo?) {
+    if (versions.size < 2 || chosen == null) return
+    val context = LocalContext.current
+    var open by remember(item.id) { mutableStateOf(false) }
+    // Heruntergeladen: Dann läuft immer die lokale Datei
+    val offline = remember(item.id, open) { com.example.sunflix.data.Downloads.completedFile(context, item.id) != null }
+    Column(Modifier.padding(top = 12.dp).mediaCard()) {
+        val value = if (offline) "Heruntergeladene Datei"
+        else listOf(chosen.versionLabel(item.name), chosen.versionDetail).filter { it.isNotBlank() }.joinToString("  ·  ")
+        MediaCardHeader(Glyph.Film, "Version  ·  ${versions.size} verfügbar", value, if (offline) null else open) { open = !open }
+        if (open && !offline) versions.forEach { v ->
+            TrackRow(v.versionLabel(item.name), v.versionDetail, v.id == chosen.id) {
+                com.example.sunflix.data.VersionChoice.set(item.id, v.id.takeIf { v.alternate })
+                open = false
+            }
+        }
+    }
+}
+
 @Composable
 private fun TrackRow(label: String, detail: String, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
@@ -352,7 +388,7 @@ private fun TrackRow(label: String, detail: String, selected: Boolean, onClick: 
 private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
     val context = LocalContext.current
     val tr = com.example.sunflix.data.SubtitleTranslator
-    val overview by rememberLoad(item.id) { client.subtitleOverview(item.id) }
+    val overview by rememberLoad(item.id, com.example.sunflix.data.VersionChoice.revision) { client.subtitleOverview(item.id) }
 
     val running = tr.progress[item.id]
     val ready = tr.finished[item.id] == true || tr.exists(context, item.id)

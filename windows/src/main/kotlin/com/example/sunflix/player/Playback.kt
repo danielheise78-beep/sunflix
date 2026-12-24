@@ -76,7 +76,14 @@ object Playback {
         }
     }
 
+    /** Gewählte Version (4K, 1080p …) nachschlagen und abspielen. */
     fun play(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L) {
+        val offline = Downloads.completedFile(context, item.id) != null
+        if (offline || com.example.sunflix.data.VersionChoice[item.id] == null) { start(context, client, item, null, startMs); return }
+        scope.launch { val source = client.mediaSource(item.id); start(context, client, item.withVersion(source), source, startMs) }
+    }
+
+    private fun start(context: Context, client: EmbyClient, item: EmbyItem, version: com.example.sunflix.data.MediaSourceInfo?, startMs: Long) {
         Downloads.find(context, item.id)?.let { entry ->
             if (Downloads.completedFile(context, item.id) != null) { playOffline(context, entry, startMs); return }
         }
@@ -94,7 +101,7 @@ object Playback {
             return
         }
         if (item.isIso) {
-            current = PlayRequest(client.discUrl(item), title, item.id, 0L, disc = true, options = langs)
+            current = PlayRequest(client.discUrl(item, version), title, item.id, 0L, disc = true, options = langs)
             return
         }
         scope.launch {

@@ -247,6 +247,14 @@ class Settings(context: Context) {
         }
     }
 
+    /** Im Player umgeschaltet: gilt bei Folgen für die ganze Serie. true = Serie, false = nur dieser Titel */
+    fun setAudioFromPlayer(itemId: String, seriesId: String?, track: AudioTrackInfo): Boolean {
+        if (seriesId == null) { setAudioPref(itemId, track); return false }
+        setAudioPref(seriesId, track, forSeries = true)
+        setAudioPref(itemId, null)          // sonst würde eine ältere Auswahl dieser Folge vorgehen
+        return true
+    }
+
     companion object {
         const val DEFAULT_MODEL = "google/gemini-2.5-flash"
 

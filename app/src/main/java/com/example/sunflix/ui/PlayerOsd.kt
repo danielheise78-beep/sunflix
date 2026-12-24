@@ -60,9 +60,12 @@ import com.example.sunflix.data.Chapter
 import com.example.sunflix.data.Chapters
 import com.example.sunflix.data.EmbyItem
 import com.example.sunflix.data.MediaSourceInfo
+import com.example.sunflix.data.ScrubPreview
 import com.example.sunflix.data.SessionStore
 import com.example.sunflix.data.Settings
 import com.example.sunflix.data.Subtitles
+import com.example.sunflix.data.versionDetail
+import com.example.sunflix.data.versionLabel
 import com.example.sunflix.ui.theme.SunYellow
 import kotlinx.coroutines.delay
 
@@ -146,6 +149,15 @@ class OsdState(val player: OsdPlayer) {
     internal var next by mutableStateOf<EmbyItem?>(null)
     internal var chapters by mutableStateOf<List<Chapter>>(emptyList())
     internal var source by mutableStateOf<MediaSourceInfo?>(null)
+    internal var versions: List<MediaSourceInfo> = emptyList()
+    internal var title = ""
+    internal var onVersionChosen: ((MediaSourceInfo) -> Unit)? = null
+
+    /** Finger/Maus hält die Zeitleiste – erst beim Loslassen springen */
+    internal var dragging by mutableStateOf(false)
+    /** Maus schwebt über der Zeitleiste: Vorschau ohne zu springen */
+    internal var hoverMs by mutableStateOf<Long?>(null)
+    internal var preview by mutableStateOf<ScrubPreview?>(null)
     internal var language = "de"
     /** Beim Umwandeln durch den Server: diese Spur wurde angefordert */
     internal var expectedOrdinal: Int? = null
@@ -171,7 +183,7 @@ class OsdState(val player: OsdPlayer) {
         touch()
     }
 
-    fun hide() { visible = false; panel = null; commitScrub() }
+    fun hide() { visible = false; panel = null; dragging = false; hoverMs = null; commitScrub() }
     fun toggle() { if (visible) hide() else show() }
 
     /** „Zurück“: erst die Liste, dann die Steuerung schließen. false = es war nichts offen. */
@@ -250,6 +262,7 @@ class OsdState(val player: OsdPlayer) {
                 SPEEDS.map { s -> OsdOption(speedLabel(s), selected = kotlin.math.abs(player.speed() - s) < 0.01f) { player.setSpeed(s) } }
             })
             OsdButton.More -> open(OsdPanel("Einstellungen") {
+                (if (versions.size > 1) listOf(OsdOption("Version", source?.versionLabel(title)) { open(versionPanel()) }) else emptyList()) +
                 player.extraOptions(::open) + listOf(
                     OsdOption("Nachtmodus & Einschlaf-Timer") { hide(); PlayerMenu.show() },
                     OsdOption("Wiedergabe-Informationen", if (PlayerStats.visible) "an" else "aus") { PlayerStats.visible = !PlayerStats.visible },
@@ -261,6 +274,12 @@ class OsdState(val player: OsdPlayer) {
     private fun jump(delta: Long) {
         val duration = player.durationMs
         if (duration > 0) player.seekTo((player.positionMs + delta).coerceIn(0L, duration))
+    }
+
+    private fun versionPanel() = OsdPanel("Version") {
+        versions.map { v ->
+            OsdOption(v.versionLabel(title), v.versionDetail, selected = v.id == source?.id) { if (v.id != source?.id) onVersionChosen?.invoke(v) }
+        }
     }
 
     private fun audioOptions(): List<OsdOption> {
@@ -343,13 +362,28 @@ fun PlayerOsd(
     LaunchedEffect(state, itemId) {
         state.onPlayItem = { play(it) }
         state.language = Settings(context).audioLanguage
-        state.previous = null; state.next = null; state.chapters = emptyList(); state.source = null
+        state.previous = null; state.next = null; state.chapters = emptyList(); state.source = null; state.versions = emptyList(); state.preview = null
         if (itemId == null || client == null) return@LaunchedEffect
-        state.onAudioChosen = { t -> Settings(context).setAudioPref(itemId, t, forSeries = false) }
+        state.onAudioChosen = { t ->
+            // Bei Folgen gilt die Wahl für die ganze Serie
+            if (Settings(context).setAudioFromPlayer(itemId, item?.seriesId, t))
+                android.widget.Toast.makeText(context, "${t.nameLabel} gilt jetzt für die ganze Serie", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        state.onVersionChosen = { v ->
+            com.example.sunflix.data.VersionChoice.set(itemId, v.id.takeIf { v.alternate })
+            restart(state.player.positionMs)
+        }
         state.onAudioRestart = { restart(state.player.positionMs) }
-        val loaded = runCatching { client.item(itemId) }.getOrNull() ?: return@LaunchedEffect
+        val base = runCatching { client.item(itemId) }.getOrNull() ?: return@LaunchedEffect
+        val offline = com.example.sunflix.data.Downloads.completedFile(context, itemId) != null
+        val all = runCatching { client.mediaSources(itemId) }.getOrDefault(emptyList())
+        val chosen = if (offline) all.firstOrNull() else all.firstOrNull { it.id == com.example.sunflix.data.VersionChoice[itemId] } ?: all.firstOrNull()
+        val loaded = base.withVersion(chosen)
         item = loaded
-        if (!loaded.isIso && !loaded.isDiscFolder) state.source = runCatching { client.mediaSource(itemId) }.getOrNull()
+        state.title = loaded.name
+        if (!loaded.isIso && !loaded.isDiscFolder) state.source = chosen
+        // Heruntergeladen: Es gibt nur diese eine Datei
+        if (!offline && (loaded.type == "Movie" || loaded.type == "Episode")) state.versions = all
         state.expectedOrdinal = state.source?.resolveTrack(Settings(context).audioPrefFor(itemId, loaded.seriesId), state.language)?.audioOrdinal
         state.chapters = runCatching { Chapters.forPlayer(context, client, itemId) }.getOrDefault(emptyList())
         // Nachbarfolgen: aktive Wiedergabeliste, sonst die Serie
@@ -373,8 +407,26 @@ fun PlayerOsd(
             delay(200)
         }
     }
-    // Erst springen, wenn kurz nichts mehr gedrückt wurde
-    LaunchedEffect(state.scrubMs) { if (state.scrubMs != null) { delay(450); pos = state.scrubMs ?: pos; state.commitScrub() } }
+    // Erst springen, wenn kurz nichts mehr gedrückt wurde (mit Vorschaubild etwas mehr Zeit zum Hinsehen)
+    LaunchedEffect(state.scrubMs, state.dragging) {
+        if (state.scrubMs != null && !state.dragging) {
+            delay(if (state.preview != null) 900 else 450)
+            pos = state.scrubMs ?: pos
+            state.commitScrub()
+        }
+    }
+    // Vorschaubilder: beim ersten Spulen, sonst nach kurzer Zeit im Hintergrund (nicht über Mobilfunk)
+    val peek = state.scrubMs != null || state.hoverMs != null
+    var wanted by remember(itemId) { mutableStateOf(false) }
+    LaunchedEffect(itemId, peek) {
+        if (!peek) { if (com.example.sunflix.data.Platform.isMetered(context)) return@LaunchedEffect; delay(8_000) }
+        wanted = true
+    }
+    LaunchedEffect(itemId, wanted, state.source?.id) {
+        val source = state.source
+        if (wanted && itemId != null && client != null && source != null)
+            state.preview = runCatching { ScrubPreview.load(context, client, itemId, source) }.getOrNull()
+    }
     LaunchedEffect(state.activity, state.visible, state.panel, playing, keepOpen) {
         if (state.visible && state.panel == null && !keepOpen) { delay(4_500); state.hide() }
     }
@@ -468,6 +520,14 @@ fun PlayerOsd(
                     footer()
                 }
 
+                val at = state.scrubMs ?: state.hoverMs
+                if (at != null && dur > 0 && state.panel == null) {
+                    val w = if (big) 256.dp else if (narrow) 150.dp else 176.dp
+                    val x = side + (maxWidth - side * 2) * (at.toFloat() / dur).coerceIn(0f, 1f) - w / 2
+                    PreviewBubble(state, at, w, Modifier.align(Alignment.BottomStart).padding(
+                        start = x.coerceIn(side, (maxWidth - side - w).coerceAtLeast(side)),
+                        bottom = if (big) 150.dp else if (narrow) 196.dp else 132.dp))
+                }
                 state.panel?.let { OsdPanelView(state, it, Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (big) 150.dp else if (narrow) 196.dp else 132.dp, top = 12.dp)) }
             }
         }
@@ -522,6 +582,34 @@ private fun OsdRound(glyph: Glyph, label: String, focused: Boolean, size: Dp, on
     }
 }
 
+/** Vorschaubild mit Uhrzeit und Kapitelname über der Zeitleiste. */
+@Composable
+private fun PreviewBubble(state: OsdState, ms: Long, width: Dp, modifier: Modifier) {
+    val preview = state.preview
+    var image by remember(preview) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val index = preview?.index(ms)
+    // Beim schnellen Spulen bleibt das letzte Bild stehen, bis das neue da ist
+    LaunchedEffect(preview, index) { if (preview != null && index != null) preview.image(index)?.let { image = it } }
+    Column(modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+        image?.let {
+            androidx.compose.foundation.Image(
+                it, null, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black)
+                    .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        val chapter = state.chapters.lastOrNull { it.startMs <= ms }?.title?.takeIf { state.chapters.size > 1 }
+        Column(
+            Modifier.clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(Subtitles.formatTime(ms), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (chapter != null) Text(chapter, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Zeitleiste mit Puffer, Kapitelmarken und Griff; ziehbar und per Fernbedienung bedienbar. */
 @Composable
 private fun OsdSlider(state: OsdState, shown: Long, duration: Long, buffered: Long) {
@@ -533,9 +621,26 @@ private fun OsdSlider(state: OsdState, shown: Long, duration: Long, buffered: Lo
                 detectTapGestures { o -> state.touch(); state.player.seekTo((o.x / size.width * duration).toLong().coerceIn(0, duration)) }
             }
             .pointerInput(state, duration) {
-                detectHorizontalDragGestures { change, _ ->
+                detectHorizontalDragGestures(
+                    onDragStart = { state.dragging = true; state.hoverMs = null },
+                    onDragEnd = { state.dragging = false; state.commitScrub() },
+                    onDragCancel = { state.dragging = false; state.scrubMs = null },
+                ) { change, _ ->
                     change.consume(); state.touch()
                     state.scrubMs = (change.position.x / size.width * duration).toLong().coerceIn(0L, duration)
+                }
+            }
+            .pointerInput(state, duration) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull() ?: continue
+                        if (c.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
+                        state.hoverMs = when {
+                            e.type == androidx.compose.ui.input.pointer.PointerEventType.Exit || c.pressed -> null
+                            else -> (c.position.x / size.width * duration).toLong().coerceIn(0L, duration)
+                        }
+                    }
                 }
             }
     ) {
