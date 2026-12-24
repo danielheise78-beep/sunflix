@@ -37,6 +37,15 @@ object Chapters {
         return if (list.size >= 3 && generic < list.size / 2) list else emptyList()
     }
 
+    /** Für die Zeitleiste im Player: KI-Kapitel falls vorhanden, sonst alle aus der Datei (auch ohne Namen). Kostet keine KI. */
+    suspend fun forPlayer(context: Context, client: EmbyClient, itemId: String): List<Chapter> {
+        cached(context, itemId)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val arr = JSONObject(client.rawGet("/Users/${client.userId}/Items/$itemId?Fields=Chapters")).optJSONArray("Chapters") ?: return emptyList()
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("MarkerType", "Chapter") == "Chapter" }
+            .mapIndexed { i, o -> Chapter(o.optLong("StartPositionTicks") / 10_000, o.optString("Name").trim().ifBlank { "Kapitel ${i + 1}" }) }
+    }
+
     /** Server-Kapitel, sonst gespeicherte KI-Kapitel, sonst von der KI neu erstellen. */
     suspend fun load(context: Context, client: EmbyClient, item: EmbyItem, allowAi: Boolean): List<Chapter> {
         cached(context, item.id)?.let { return it }

@@ -67,6 +67,15 @@ object Playback {
         return local.takeIf { File(it).exists() }
     }
 
+    /** Andere Tonspur gewählt, die nur der Server liefern kann: denselben Titel an derselben Stelle neu laden. */
+    fun reload(context: Context, client: EmbyClient, itemId: String, startMs: Long) {
+        scope.launch {
+            runCatching { client.item(itemId) }
+                .onSuccess { play(context, client, it, startMs) }
+                .onFailure { Toast.makeText(context, "Gilt ab der nächsten Wiedergabe", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
     fun play(context: Context, client: EmbyClient, item: EmbyItem, startMs: Long = 0L) {
         Downloads.find(context, item.id)?.let { entry ->
             if (Downloads.completedFile(context, item.id) != null) { playOffline(context, entry, startMs); return }

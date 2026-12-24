@@ -47,39 +47,6 @@ fun StatsPanel(lines: () -> List<String>, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-fun StatsToggle() {
-    TextButton(onClick = { PlayerStats.visible = !PlayerStats.visible }) {
-        Text(if (PlayerStats.visible) "ⓘ aus" else "ⓘ Statistik", color = Color.White)
-    }
-}
-
-/** Untertitel-Verschiebung in Schritten von 0,1 bzw. 0,5 Sekunden. */
-@Composable
-fun SubtitleSyncBar(delayMs: Long, onChange: (Long) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(12.dp)).padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "💬 Untertitel " + when {
-                delayMs == 0L -> "synchron"
-                delayMs > 0 -> "%.1f s später".format(java.util.Locale.GERMANY, delayMs / 1000f)
-                else -> "%.1f s früher".format(java.util.Locale.GERMANY, -delayMs / 1000f)
-            },
-            color = Color.White, fontSize = 14.sp
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(-500L to "−0,5", -100L to "−0,1", 100L to "+0,1", 500L to "+0,5").forEach { (d, label) ->
-                FilledTonalButton(onClick = { onChange(delayMs + d) }) { Text(label) }
-            }
-            TextButton(onClick = { onChange(0) }) { Text("0", color = Color.White) }
-            TextButton(onClick = onClose) { Text("✕", color = Color.White) }
-        }
-        Text("„−“ = Untertitel kommen früher, „+“ = später", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-    }
-}
-
 /** Kurzbeschreibung von Codec/Format für Anzeigen. */
 fun prettyCodec(c: String?): String = when (c?.lowercase()) {
     null -> "?"

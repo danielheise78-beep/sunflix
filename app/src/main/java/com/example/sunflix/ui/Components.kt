@@ -79,7 +79,7 @@ sealed interface Load<out T> {
  * Sichtbarer Fokus für Fernbedienung (Android TV): leicht vergrößert mit gelbem Rahmen.
  * Muss VOR clickable() in der Modifier-Kette stehen.
  */
-fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = composed {
+fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp), grow: Float = 1.06f): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val skinFocus = com.example.sunflix.ui.theme.SkinState.current.focus
     val color = skinFocus ?: SunYellow
@@ -87,7 +87,7 @@ fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier = compo
     Modifier
         .onFocusChanged { focused = it.isFocused }
         .graphicsLayer {
-            val scale = if (focused) 1.06f else 1f
+            val scale = if (focused) grow else 1f
             scaleX = scale
             scaleY = scale
         }
@@ -676,6 +676,13 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
                 }
             }
         )
+        if (DeletePrompt.possible(item)) {
+            val allowed by rememberLoad(item.id) { client.canDelete(item.id) }
+            if (allowed.valueOrNull == true) androidx.compose.material3.DropdownMenuItem(
+                text = { Text("🗑 Löschen …", color = MaterialTheme.colorScheme.error) },
+                onClick = guard { onDismiss(); DeletePrompt.ask(client, item) }
+            )
+        }
         androidx.compose.material3.DropdownMenuItem(text = { Text("ℹ Details") }, onClick = guard { onDismiss(); onOpen() })
     }
 }

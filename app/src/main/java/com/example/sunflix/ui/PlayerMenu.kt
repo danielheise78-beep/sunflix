@@ -68,14 +68,6 @@ object PlayerMenu {
     fun stopWatching() { SleepTimer.cancel(); onExit?.invoke() }
 }
 
-/** Knopf für die Player-Steuerung. */
-@Composable
-fun PlayerMenuToggle() {
-    TextButton(onClick = { PlayerMenu.toggle() }) {
-        Text(if (SleepTimer.active) "🌙 Nacht · 😴 an" else "🌙 Nacht & Timer", color = Color.White)
-    }
-}
-
 /** Zeigt Menü und „Schaust du noch?“ und lässt den Einschlaf-Timer laufen. */
 @Composable
 fun PlayerMenuHost(

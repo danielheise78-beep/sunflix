@@ -81,7 +81,7 @@ fun PauseInfo(itemId: String, positionMs: Long, durationMs: Long) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            if (tv) "OK = weiter  ·  ◀ ▶ = spulen" else "Tippen = weiter",
+            if (tv) "OK = weiter  ·  ◀ = zurückspulen  ·  ▼ = Steuerung  ·  ▶ = X-Ray" else "Tippen = Steuerung",
             color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.labelMedium
         )
     }

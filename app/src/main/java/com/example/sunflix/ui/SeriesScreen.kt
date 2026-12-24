@@ -94,7 +94,7 @@ fun SeriesScreen(
 
             CoverTinted(tint) {
                 LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
-                    item { Header(client, s, next, all) }
+                    item { Header(client, s, next, all, onDeleted = onBack) }
                     if (seasons.isNotEmpty()) item {
                         LazyRow(
                             modifier = if (tv) Modifier.focusRestorer() else Modifier,
@@ -143,7 +143,7 @@ fun SeriesScreen(
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<EmbyItem>) {
+private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<EmbyItem>, onDeleted: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fav by remember(s.id, s.favorite) { mutableStateOf(s.favorite) }
@@ -189,6 +189,7 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })
+            DeleteButton(client, s, episodes = all.size, onDeleted = onDeleted)
         }
         next?.let {
             Text(
@@ -220,6 +221,7 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
         }
         var seriesAudioPref by remember(s.id) { mutableStateOf(settings.audioPrefFor(s.id, s.id)) }
         AudioTrackSelector(
+            title = "Tonspur für alle Folgen",
             sourceState = sampleSource,
             selected = seriesAudioPref,
             onSelect = { track ->

@@ -74,7 +74,7 @@ fun DetailScreen(
         LoadView(state) { item ->
             val tint = rememberCoverColor(item.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
             CoverTinted(tint) {
-                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages, onBingo)
+                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages, onBingo, onDeleted = onBack)
             }
         }
         BackOverlay(onBack)
@@ -92,6 +92,7 @@ private fun DetailContent(
     onQuiz: ((EmbyItem) -> Unit)?,
     onImages: ((EmbyItem, String) -> Unit)? = null,
     onBingo: ((EmbyItem) -> Unit)? = null,
+    onDeleted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val wide = isWideLayout()
@@ -147,6 +148,7 @@ private fun DetailContent(
                 if (onQuiz != null && isVideo) PillButton("❓ Quiz", { onQuiz(item) })
                 if (onBingo != null && isVideo) PillButton("🎯 Bingo", { onBingo(item) })
                 if (onSimilar != null) PillButton("✨ Ähnliches", { onSimilar(item) })
+                DeleteButton(client, item, onDeleted = onDeleted)
                 // VLC nur versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
                 if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) Box {
                     var more by remember { mutableStateOf(false) }
@@ -284,72 +286,81 @@ private fun discHint(item: EmbyItem): String? = when {
     else -> null
 }
 
-/** Tonspur-Auswahl direkt unter Film, Folge oder Serie – per Klick / OK sofort umschaltbar. */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+/** Kopfzeile der Karten „Ton“ und „Untertitel“: Symbol, Überschrift, aktueller Stand, Pfeil. */
+@Composable
+private fun MediaCardHeader(glyph: Glyph, title: String, value: String, open: Boolean?, extra: String? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).tvFocus(shape, grow = 1f)
+            .then(if (open != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlyphIcon(glyph, MaterialTheme.colorScheme.onSurfaceVariant, 22.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (extra != null) Text(extra, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium, color = SunYellow)
+        if (open != null) GlyphIcon(if (open) Glyph.Up else Glyph.Down, MaterialTheme.colorScheme.onSurfaceVariant, 20.dp)
+    }
+}
+
+@Composable
+private fun Modifier.mediaCard(): Modifier = fillMaxWidth().clip(RoundedCornerShape(14.dp))
+    .background(NightSurface.copy(alpha = 0.72f)).border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp)).padding(4.dp)
+
+/** Tonspur-Auswahl unter Film, Folge oder Serie: zeigt die laufende Spur, Antippen/OK klappt die Liste auf. */
 @Composable
 fun AudioTrackSelector(
     sourceState: Load<MediaSourceInfo?>,
     selected: Settings.AudioTrackPref?,
     onSelect: (AudioTrackInfo?) -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "Tonspur",
 ) {
-    val tv = isTvDevice()
     val context = LocalContext.current
     val lang = remember(context) { Settings(context).audioLanguage }
     val source = sourceState.valueOrNull
     val tracks = source?.tracksFor(lang).orEmpty()
     // Diese Spur läuft wirklich: eigene Auswahl, sonst Deutsch (bzw. die Sprache aus den Einstellungen)
-    val active = source?.resolveTrack(selected, lang)
-    val currentLabel = when {
-        active != null -> active.shortLabel
+    val active = source?.resolveTrack(selected, lang) ?: tracks.firstOrNull { it.isDefault } ?: tracks.firstOrNull()
+    val value = when {
+        active != null -> listOf(active.nameLabel, audioFormatLabel(active)).filter { it.isNotBlank() }.joinToString("  ·  ")
+        sourceState is Load.Loading -> "Wird geladen …"
         selected != null -> selected.label
-        sourceState is Load.Loading -> "Lade Tonspuren …"
-        tracks.isEmpty() -> "Standard (Einstellungen)"
-        else -> tracks.firstOrNull { it.isDefault }?.shortLabel ?: tracks.first().shortLabel
+        else -> "Automatisch"
     }
-    Column(
-        modifier
-            .padding(top = 10.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(NightSurface.copy(alpha = 0.72f))
-            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+    // Bei nur einer Spur gibt es nichts auszuwählen
+    val choice = tracks.size > 1 || selected != null
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.padding(top = 12.dp).mediaCard()) {
+        MediaCardHeader(Glyph.Audio, if (tracks.size > 1) "$title  ·  ${tracks.size} verfügbar" else title, value, if (choice) open else null) { open = !open }
+        if (open && choice) {
+            val auto = when (lang) { "orig" -> "Originalton der Datei"; "en" -> "Englisch, wenn vorhanden"; else -> "Deutsch, wenn vorhanden" }
+            TrackRow("Automatisch", auto, selected == null) { onSelect(null); open = false }
+            tracks.forEach { t ->
+                TrackRow(t.nameLabel, audioFormatLabel(t), selected != null && t.streamIndex == active?.streamIndex) { onSelect(t); open = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(label: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp).clip(shape)
+            .background(if (selected) Color.White.copy(alpha = 0.09f) else Color.Transparent)
+            .tvFocus(shape, grow = 1f).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🔊 Tonspur", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                currentLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        LazyRow(
-            modifier = if (tv) Modifier.focusRestorer() else Modifier,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            item(key = "std") {
-                PillButton(
-                    text = (if (selected == null) "✓ " else "") + "Standard",
-                    onClick = { onSelect(null) },
-                    primary = selected == null
-                )
-            }
-            items(tracks, key = { it.streamIndex }) { t ->
-                val isSelected = selected != null && t.streamIndex == active?.streamIndex
-                PillButton(
-                    text = (if (isSelected) "✓ " else "") + t.shortLabel,
-                    onClick = { onSelect(t) },
-                    primary = isSelected
-                )
-            }
-        }
+        Box(Modifier.width(36.dp)) { if (selected) GlyphIcon(Glyph.Check, SunYellow, 19.dp) }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        if (detail.isNotBlank()) Text(detail, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
@@ -364,48 +375,25 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
     val ready = tr.finished[item.id] == true || tr.exists(context, item.id)
 
     Spacer(Modifier.height(10.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(NightSurface.copy(alpha = 0.72f))
-            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
+    Column(Modifier.mediaCard()) {
         var open by remember(item.id) { mutableStateOf(false) }
-        // Kopfzeile: kurz zusammengefasst, Antippen/OK klappt die Details auf
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .tvFocus(RoundedCornerShape(8.dp))
-                .clickable { open = !open }
-                .padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("💬 Untertitel", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(8.dp))
-            val short = when (val o = overview) {
-                is Load.Ok -> {
-                    val (text, imageCount) = o.value
-                    val langs = text.map { com.example.sunflix.data.Subtitles.languageName(it) }.distinct()
-                    val total = text.size + imageCount
-                    when {
-                        ready -> "KI-Deutsch ✓"
-                        total == 0 -> "keine"
-                        else -> (langs.take(3).joinToString(", ") + if (langs.size > 3) " +${langs.size - 3}" else "")
-                            .ifBlank { "$total Bild-Untertitel" }
-                    }
+        val short = when (val o = overview) {
+            is Load.Ok -> {
+                val (text, imageCount) = o.value
+                val langs = text.map { com.example.sunflix.data.Subtitles.languageName(it) }.distinct()
+                val total = text.size + imageCount
+                when {
+                    ready -> "KI-Deutsch ✓"
+                    total == 0 -> "keine"
+                    else -> (langs.take(3).joinToString(", ") + if (langs.size > 3) " +${langs.size - 3}" else "")
+                        .ifBlank { "$total Bild-Untertitel" }
                 }
-                is Load.Loading -> "…"
-                else -> ""
             }
-            Text(short, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (running != null) Text("${(running * 100).toInt()} %", style = MaterialTheme.typography.labelSmall, color = SunYellow)
-            Text(if (open) " ▲" else " ▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is Load.Loading -> "…"
+            else -> ""
         }
-        if (open || running != null) when (val o = overview) {
+        MediaCardHeader(Glyph.Subtitles, "Untertitel", short.ifBlank { "–" }, open, running?.let { "${(it * 100).toInt()} %" }) { open = !open }
+        if (open || running != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { when (val o = overview) {
             is Load.Loading -> Text("Prüfe …", style = MaterialTheme.typography.bodySmall)
             is Load.Err -> Text("Konnte Untertitel nicht prüfen: ${o.message}", color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
@@ -452,7 +440,7 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
                 }
                 tr.errors[item.id]?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-        }
+        } }
     }
 }
 

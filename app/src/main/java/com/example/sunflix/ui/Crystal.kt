@@ -62,7 +62,8 @@ val isCrystal: Boolean @Composable get() = LocalSkin.current.crystal
 /** Eigene, schlichte Liniensymbole (24er-Raster) – statt Emojis. */
 enum class Glyph {
     Home, Search, Compass, Sparkle, Tv, Play, Download, Sliders, Film, Shows, Music, Stack, Camera, Antenna, Folder, Tree,
-    Star, Mic, Trophy, Person, Back, Check, PlaySmall
+    Star, Mic, Trophy, Person, Back, Check, PlaySmall,
+    Pause, Rewind, Forward, Previous, Next, Subtitles, Audio, Chapters, Speed, Gear, Trash, Down, Up
 }
 
 fun glyphForTab(name: String): Glyph = when (name) {
@@ -96,6 +97,7 @@ internal fun crystalLabel(text: String): Pair<Glyph?, String> {
         "📺" -> Glyph.Shows to rest
         "🎙" -> Glyph.Mic to rest
         "⭐" -> Glyph.Star to rest
+        "🗑" -> Glyph.Trash to rest
         else -> null to if (head.codePointAt(0) >= 0x1F000 || head.first() in "❓❌✨⚙⏭⏮") rest else text
     }
 }
@@ -162,6 +164,23 @@ private fun DrawScope.drawGlyph(g: Glyph, c: Color) {
         Glyph.Back -> shape(14.8f, 5f, 8f, 12f, 14.8f, 19f, close = false)
         Glyph.Check -> shape(5.5f, 12.6f, 10f, 17f, 18.5f, 7.4f, close = false)
         Glyph.PlaySmall -> shape(8f, 5.5f, 18f, 12f, 8f, 18.5f, fill = true)
+        Glyph.Pause -> { drawRoundRect(c, p(6.6f, 5f), Size(3.8f * u, 14f * u), CornerRadius(1.2f * u)); drawRoundRect(c, p(13.6f, 5f), Size(3.8f * u, 14f * u), CornerRadius(1.2f * u)) }
+        // Kreis mit Pfeil; die Sekundenzahl schreibt der Knopf in die Mitte
+        Glyph.Rewind -> { val s = Stroke(1.5f * u, cap = StrokeCap.Round); drawArc(c, -90f, -300f, false, p(3.5f, 4.5f), Size(17f * u, 17f * u), style = s); shape(12f, 1.8f, 8.4f, 4.5f, 12f, 7.2f, fill = true) }
+        Glyph.Forward -> { val s = Stroke(1.5f * u, cap = StrokeCap.Round); drawArc(c, -90f, 300f, false, p(3.5f, 4.5f), Size(17f * u, 17f * u), style = s); shape(12f, 1.8f, 15.6f, 4.5f, 12f, 7.2f, fill = true) }
+        Glyph.Previous -> { shape(18f, 6f, 9.5f, 12f, 18f, 18f, fill = true); l(6.4f, 6f, 6.4f, 18f) }
+        Glyph.Next -> { shape(6f, 6f, 14.5f, 12f, 6f, 18f, fill = true); l(17.6f, 6f, 17.6f, 18f) }
+        Glyph.Subtitles -> { rect(3f, 5f, 18f, 14f, 3f); l(6.8f, 11.4f, 10f, 11.4f); l(13f, 11.4f, 17.2f, 11.4f); l(6.8f, 15f, 12.6f, 15f); l(15.6f, 15f, 17.2f, 15f) }
+        Glyph.Audio -> { shape(4f, 9.6f, 7.4f, 9.6f, 11.8f, 5.8f, 11.8f, 18.2f, 7.4f, 14.4f, 4f, 14.4f); drawArc(c, -45f, 90f, false, p(9.6f, 8f), Size(8f * u, 8f * u), style = line); drawArc(c, -45f, 90f, false, p(8.2f, 4.6f), Size(14.8f * u, 14.8f * u), style = line) }
+        Glyph.Chapters -> for (y in listOf(6.5f, 12f, 17.5f)) { circle(5f, y, 0.9f, fill = true); l(9.2f, y, 19.6f, y) }
+        Glyph.Speed -> { drawArc(c, 150f, 240f, false, p(3.6f, 4.6f), Size(16.8f * u, 16.8f * u), style = line); l(12f, 13f, 15.8f, 9.2f); circle(12f, 13f, 1.2f, fill = true) }
+        Glyph.Gear -> {
+            circle(12f, 12f, 3f); circle(12f, 12f, 6.6f)
+            for (k in 0 until 8) { val a = Math.PI * k / 4; val x = cos(a).toFloat(); val y = sin(a).toFloat(); l(12f + 6.8f * x, 12f + 6.8f * y, 12f + 9f * x, 12f + 9f * y) }
+        }
+        Glyph.Trash -> { l(4.5f, 7f, 19.5f, 7f); shape(9f, 7f, 9.6f, 4.4f, 14.4f, 4.4f, 15f, 7f, close = false); shape(6.4f, 7f, 7.3f, 19.6f, 16.7f, 19.6f, 17.6f, 7f, close = false); l(10.2f, 10.6f, 10.4f, 16f); l(13.8f, 10.6f, 13.6f, 16f) }
+        Glyph.Down -> shape(6f, 9.5f, 12f, 15.5f, 18f, 9.5f, close = false)
+        Glyph.Up -> shape(6f, 14.5f, 12f, 8.5f, 18f, 14.5f, close = false)
     }
 }
 

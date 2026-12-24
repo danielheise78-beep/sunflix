@@ -303,7 +303,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Choice("Nachtmodus an", night) { night = !night; settings.nightMode = night }
                     Text("Nachtmodus und Einschlaf-Timer im Player: " +
-                        if (com.example.sunflix.data.Platform.isDesktop) "Taste T oder „🌙 Nacht & Timer“." else "auf der Fernbedienung ▲ drücken, sonst „🌙 Nacht & Timer“ antippen.",
+                        if (com.example.sunflix.data.Platform.isDesktop) "Taste T oder das Zahnrad in der Player-Steuerung." else "auf der Fernbedienung ▲ drücken, sonst über das Zahnrad in der Player-Steuerung.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (!com.example.sunflix.data.Platform.isDesktop) Card("🎵 Titelmusik") {

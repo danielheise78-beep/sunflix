@@ -8,8 +8,6 @@ import android.app.AlertDialog
 import android.view.Gravity
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
@@ -88,11 +86,8 @@ class VideoPlayerActivity : ComponentActivity() {
     private var errorDialog: AlertDialog? = null
     private var grabberFn: (suspend () -> Any?)? = null
 
-    private var controlsShown by androidx.compose.runtime.mutableStateOf(false)
-    /** Fernbedienung: kurze Anzeige beim Spulen („⏩ 30 s · 12:30 / 1:45:00“) */
-    private var seekHint by androidx.compose.runtime.mutableStateOf<String?>(null)
-    private var seekHintJob: kotlinx.coroutines.Job? = null
-    private var seekAccum = 0L
+    private lateinit var osd: com.example.sunflix.ui.OsdState
+    private val xrayFocus = XRayFocus()
     private var droppedFrames = 0
     private var nextLaunched = false
 
@@ -178,6 +173,7 @@ class VideoPlayerActivity : ComponentActivity() {
                     com.example.sunflix.data.IntroSkip.learnFromSeek(
                         this@VideoPlayerActivity, seriesId, oldPosition.positionMs, newPosition.positionMs
                     )
+                    if (xrayAt != null) xrayAt = newPosition.positionMs
                 }
             }
 
@@ -266,23 +262,57 @@ class VideoPlayerActivity : ComponentActivity() {
 
         val playerView = PlayerView(this).apply {
             this.player = exo
-            setShowSubtitleButton(true)   // CC-Knopf; Tonspur über das Zahnrad-Menü
+            useController = false         // eigene Steuerung: PlayerOsd
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            isFocusable = true
+            isFocusableInTouchMode = true
             keepScreenOn = true
             setBackgroundColor(Color.BLACK)
         }
         val itemId = intent.getStringExtra(EXTRA_ITEM)
         if (itemId != null) reporter = PlaybackReporter(this, itemId, intent.requireString(EXTRA_URL))
         val root = FrameLayout(this).apply { addView(playerView) }
+        val playItem: (com.example.sunflix.data.EmbyItem) -> Unit = { next ->
+            if (!nextLaunched) {
+                nextLaunched = true
+                com.example.sunflix.data.SleepTimer.handOver()
+                com.example.sunflix.data.SessionStore(this).client()?.let { Playback.play(this, it, next) }
+            }
+            finish()
+        }
+        osd = com.example.sunflix.ui.OsdState(osdPlayer(exo, playerView, wantedOrdinal))
+        root.addView(
+            ComposeView(this).apply {
+                setContent {
+                    SunflixTheme {
+                        com.example.sunflix.ui.PlayerOsd(
+                            osd, title, itemId, onClose = ::finish, onPlayItem = playItem,
+                            onRestart = { ms ->
+                                if (itemId != null && !nextLaunched) Playback.restart(this@VideoPlayerActivity, itemId, ms) {
+                                    nextLaunched = true
+                                    com.example.sunflix.data.SleepTimer.handOver()
+                                    finish()
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        osd.show()
         if (itemId != null) {
             // X-Ray-Panel rechts über dem Video, erscheint beim Pausieren
             root.addView(
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
-                            xrayAt?.takeIf { !com.example.sunflix.data.SleepTimer.prompt }?.let { pos ->
-                                XRayPanel(itemId, pos, onClose = { xrayAt = null }, onSeek = { ms ->
-                                    exo.seekTo(ms); xrayAt = null; exo.play()
-                                })
+                            xrayAt?.takeIf { xrayOpen() }?.let { pos ->
+                                xrayFocus.Host {
+                                    XRayPanel(itemId, pos, onClose = { xrayAt = null }, onSeek = { ms ->
+                                        exo.seekTo(ms); xrayAt = null; exo.play()
+                                    })
+                                }
                             }
                         }
                     }
@@ -298,7 +328,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
-                            xrayAt?.let { pos -> com.example.sunflix.ui.PauseInfo(itemId, pos, exo.duration.coerceAtLeast(0)) }
+                            xrayAt?.takeIf { !osd.visible }?.let { pos -> com.example.sunflix.ui.PauseInfo(itemId, pos, exo.duration.coerceAtLeast(0)) }
                         }
                     }
                 },
@@ -315,23 +345,17 @@ class VideoPlayerActivity : ComponentActivity() {
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
+                            // Über der Steuerung, solange sie zu sehen ist
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(end = 28.dp, bottom = if (osd.visible) 156.dp else 40.dp)) {
                             com.example.sunflix.ui.PlayerExtras(
                                 itemId = itemId,
                                 position = { exo.currentPosition },
                                 duration = { exo.duration.coerceAtLeast(0) },
                                 onSeek = { exo.seekTo(it) },
                                 onFinish = { finish() },
-                                onPlayNext = { next ->
-                                    if (!nextLaunched) {
-                                        nextLaunched = true
-                                        com.example.sunflix.data.SleepTimer.handOver()
-                                        com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.let {
-                                            Playback.play(this@VideoPlayerActivity, it, next)
-                                        }
-                                    }
-                                    finish()
-                                }
+                                onPlayNext = playItem
                             )
+                            }
                         }
                     }
                 },
@@ -339,51 +363,24 @@ class VideoPlayerActivity : ComponentActivity() {
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM or Gravity.END
-                ).apply { setMargins(0, 0, 48, 220) }
+                )
             )
             // Serie merken, damit Intro-Sprünge gelernt werden können
             lifecycleScope.launch {
                 seriesId = runCatching { com.example.sunflix.data.SessionStore(this@VideoPlayerActivity).client()?.item(itemId)?.seriesId }.getOrNull()
             }
         }
-        // Statistik („Stats for Nerds“): Knopf oben links, solange die Steuerung sichtbar ist
+        // Wiedergabe-Informationen („Stats for Nerds“), an- und abschaltbar im ⚙-Menü der Steuerung
         val url = intent.requireString(EXTRA_URL)
-        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> controlsShown = v == android.view.View.VISIBLE })
         root.addView(
             ComposeView(this).apply {
                 setContent {
                     SunflixTheme {
-                        androidx.compose.foundation.layout.Column {
-                            if (controlsShown) {
-                                com.example.sunflix.ui.StatsToggle()
-                                com.example.sunflix.ui.PlayerMenuToggle()
-                            }
-                            com.example.sunflix.ui.StatsPanel({ statsLines(exo, url) })
-                        }
+                        com.example.sunflix.ui.StatsPanel({ statsLines(exo, url) }, androidx.compose.ui.Modifier.padding(start = 12.dp, top = 76.dp))
                     }
                 }
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
-                .apply { setMargins(24, 120, 0, 0) }
-        )
-        // Spul-Anzeige in der Bildmitte (Fernbedienung)
-        root.addView(
-            ComposeView(this).apply {
-                setContent {
-                    seekHint?.let { hint ->
-                        androidx.compose.material3.Text(
-                            hint,
-                            androidx.compose.ui.Modifier
-                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                                .padding(horizontal = 22.dp, vertical = 12.dp),
-                            color = androidx.compose.ui.graphics.Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                        )
-                    }
-                }
-            },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
         // 🌙 Nachtmodus und 😴 Einschlaf-Timer
         root.addView(
@@ -423,22 +420,88 @@ class VideoPlayerActivity : ComponentActivity() {
         playerView.requestFocus()
     }
 
-    /**
-     * Fernbedienung (Android TV): ohne sichtbare Steuerung spult ◀ 10 s zurück, ▶ 30 s vor (gedrückt halten = weiter),
-     * OK pausiert/spielt. Sonst gehen die Tasten an die Player-Steuerung.
-     */
+    /** Verbindet die gemeinsame Steuerung mit ExoPlayer. */
+    @OptIn(UnstableApi::class)
+    private fun osdPlayer(exo: ExoPlayer, view: PlayerView, startOrdinal: Int) = object : com.example.sunflix.ui.OsdPlayer {
+        private val audio = androidx.media3.common.C.TRACK_TYPE_AUDIO
+        private val text = androidx.media3.common.C.TRACK_TYPE_TEXT
+
+        override val playing get() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED
+        override val positionMs get() = exo.currentPosition
+        override val durationMs get() = exo.duration.coerceAtLeast(0)
+        override val bufferedMs get() = exo.bufferedPosition
+        override fun togglePause() { if (playing) exo.pause() else exo.play() }
+        override fun seekTo(ms: Long) = exo.seekTo(ms)
+
+        /** Alle Spuren einer Art in der Reihenfolge der Datei */
+        private fun tracks(type: Int) = exo.currentTracks.groups.filter { it.type == type }
+            .flatMap { g -> (0 until g.length).map { g to it } }
+
+        /** Wandelt der Server um, enthält der Stream nur die eine angeforderte Tonspur. */
+        private fun converted() = usedFallback || intent.getStringExtra(EXTRA_URL)?.contains("master.m3u8") == true
+
+        private fun select(type: Int, group: androidx.media3.common.Tracks.Group, index: Int) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false)
+                .setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, index)).build()
+        }
+
+        override fun audioOrdinal() = if (converted()) startOrdinal else tracks(audio).indexOfFirst { (g, i) -> g.isTrackSelected(i) }
+        override fun selectAudio(ordinal: Int): Boolean {
+            if (converted()) return false
+            val (g, i) = tracks(audio).getOrNull(ordinal) ?: return false
+            if (!g.isTrackSupported(i)) return false
+            select(audio, g, i)
+            return true
+        }
+
+        private fun label(f: androidx.media3.common.Format, n: Int): String {
+            val lang = com.example.sunflix.data.languageLabelOf(f.language)
+            return listOfNotNull(lang, f.label?.takeIf { !it.equals(lang, true) }).joinToString(" · ").ifBlank { "Spur ${n + 1}" }
+        }
+
+        override fun ownAudioTracks() = tracks(audio).mapIndexed { n, (g, i) ->
+            val f = g.getTrackFormat(i)
+            com.example.sunflix.ui.OsdOption(label(f, n), com.example.sunflix.ui.prettyCodec(f.sampleMimeType), g.isTrackSelected(i)) { select(audio, g, i) }
+        }
+
+        override fun subtitleTracks(): List<com.example.sunflix.ui.OsdOption> {
+            val list = tracks(text).filter { (g, i) -> g.isTrackSupported(i) }
+            return listOf(com.example.sunflix.ui.OsdOption("Aus", selected = list.none { (g, i) -> g.isTrackSelected(i) }) {
+                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(text).setTrackTypeDisabled(text, true).build()
+            }) + list.mapIndexed { n, (g, i) ->
+                com.example.sunflix.ui.OsdOption(label(g.getTrackFormat(i), n), selected = g.isTrackSelected(i)) { select(text, g, i) }
+            }
+        }
+
+        override fun speed() = exo.playbackParameters.speed
+        override fun setSpeed(speed: Float) = exo.setPlaybackSpeed(speed)
+
+        override fun extraOptions(open: (com.example.sunflix.ui.OsdPanel) -> Unit): List<com.example.sunflix.ui.OsdOption> {
+            val modes = listOf(
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT to "Original",
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom (Ränder abschneiden)",
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL to "Strecken",
+            )
+            return listOf(com.example.sunflix.ui.OsdOption("Bildformat", modes.firstOrNull { it.first == view.resizeMode }?.second?.substringBefore(" (")) {
+                open(com.example.sunflix.ui.OsdPanel("Bildformat") {
+                    modes.map { (m, name) -> com.example.sunflix.ui.OsdOption(name, selected = m == view.resizeMode) { view.resizeMode = m } }
+                })
+            })
+        }
+    }
+
+    /** X-Ray erscheint beim Pausieren, sobald die Steuerung ausgeblendet ist. */
+    private fun xrayOpen() = xrayAt != null && !osd.visible && !com.example.sunflix.data.SleepTimer.prompt
+
     private var backConsumed = false
 
     /** Zurück: erst Einblendungen ausblenden – erst wenn nichts mehr zu sehen ist, den Player verlassen. */
-    @OptIn(UnstableApi::class)
-    private fun hideOverlay(): Boolean {
-        val pv = playerView
-        return when {
-            com.example.sunflix.ui.PlayerStats.visible -> { com.example.sunflix.ui.PlayerStats.visible = false; true }
-            pv != null && pv.isControllerFullyVisible -> { pv.hideController(); true }
-            xrayAt != null -> { xrayAt = null; true }
-            else -> false
-        }
+    private fun hideOverlay(): Boolean = when {
+        !::osd.isInitialized -> false
+        osd.back() -> true
+        com.example.sunflix.ui.PlayerStats.visible -> { com.example.sunflix.ui.PlayerStats.visible = false; true }
+        xrayAt != null -> { xrayAt = null; playerView?.requestFocus(); true }
+        else -> false
     }
 
     private var menuKeyDown = 0
@@ -478,40 +541,8 @@ class VideoPlayerActivity : ComponentActivity() {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == android.view.KeyEvent.ACTION_UP) backConsumed = false; return true }
         }
-        val pv = playerView
-        val exo = pv?.player
-        // Wenn X-Ray oder Stats offen sind, sollen Steuerkreuz-Tasten die Oberfläche bedienen können
-        val overlayOpen = xrayAt != null || com.example.sunflix.ui.PlayerStats.visible
-        if (pv != null && exo != null && event.action == android.view.KeyEvent.ACTION_DOWN && !pv.isControllerFullyVisible && !overlayOpen) {
-            when (event.keyCode) {
-                android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_MENU -> { com.example.sunflix.ui.PlayerMenu.show(); menuKeyDown = event.keyCode; return true }
-                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { remoteSeek(exo, -10_000); return true }
-                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { remoteSeek(exo, 30_000); return true }
-                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
-                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    // „Intro überspringen“ / „Nächste Folge“ eingeblendet? Dann löst OK den Knopf aus
-                    com.example.sunflix.ui.PlayerOk.action?.let { it(); return true }
-                    if (exo.isPlaying) { exo.pause(); pv.showController() } else exo.play()
-                    return true
-                }
-            }
-        }
-        return (!overlayOpen && pv?.dispatchKeyEvent(event) == true) || super.dispatchKeyEvent(event)
-    }
-
-    private fun remoteSeek(exo: Player, delta: Long) {
-        seekAccum = if (seekHint != null && (seekAccum < 0) == (delta < 0)) seekAccum + delta else delta
-        val duration = exo.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val target = (exo.currentPosition + delta).coerceIn(0L, duration)
-        exo.seekTo(target)
-        val fmt = com.example.sunflix.data.Subtitles::formatTime
-        seekHint = (if (seekAccum < 0) "⏪ " else "⏩ ") + "${kotlin.math.abs(seekAccum) / 1000} s   ·   " + fmt(target) +
-            (if (duration != Long.MAX_VALUE) " / " + fmt(duration) else "")
-        seekHintJob?.cancel()
-        seekHintJob = lifecycleScope.launch {
-            kotlinx.coroutines.delay(1300)
-            seekHint = null
-        }
+        if (::osd.isInitialized && osd.remoteKey(event, xrayOpen(), xrayFocus)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     /** Zeigt die genaue Fehlerursache und bietet die VLC-Engine als Ausweg an. */

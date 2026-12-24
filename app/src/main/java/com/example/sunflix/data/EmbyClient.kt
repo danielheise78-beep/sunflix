@@ -232,6 +232,10 @@ class EmbyClient(
     /** Rohe GET-Anfrage (für Auswertungen wie den Mediathek-Doktor). */
     suspend fun rawGet(path: String): String = call("GET", path)
     suspend fun rawPost(path: String, body: JSONObject = JSONObject()): String = call("POST", path, body)
+    /** Darf der angemeldete Benutzer diesen Titel löschen? (Recht „Medien löschen“ in Emby/Jellyfin) */
+    suspend fun canDelete(itemId: String): Boolean =
+        JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=CanDelete")).optBoolean("CanDelete", false)
+
     suspend fun rawDelete(path: String): String = call("DELETE", path)
 
     /** Metadaten und Bilder eines Titels neu einlesen lassen (Administrator). */
@@ -742,6 +746,27 @@ enum class SortOption(val label: String, val apiValue: String, val defaultDescen
     Random("Zufällig", "Random", false),
 }
 
+/** Sprachkürzel („ger“, „en“ …) → deutscher Name; null, wenn unbekannt oder nicht angegeben. */
+fun languageLabelOf(language: String?): String? =
+    when (val code = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "und" }) {
+        null -> null
+        "de", "deu", "ger" -> "Deutsch"
+        "en", "eng" -> "Englisch"
+        "fr", "fra", "fre" -> "Französisch"
+        "es", "spa" -> "Spanisch"
+        "it", "ita" -> "Italienisch"
+        "ja", "jpn" -> "Japanisch"
+        "ko", "kor" -> "Koreanisch"
+        "ru", "rus" -> "Russisch"
+        "tr", "tur" -> "Türkisch"
+        "pt", "por" -> "Portugiesisch"
+        "pl", "pol" -> "Polnisch"
+        "nl", "nld", "dut" -> "Niederländisch"
+        else -> runCatching { java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.GERMANY) }
+            .getOrNull()?.takeIf { it.isNotBlank() && !it.equals(code, true) }
+            ?: code.uppercase()
+    }
+
 /** Eine Tonspur eines Films oder einer Serienfolge. */
 data class AudioTrackInfo(
     val streamIndex: Int,
@@ -755,25 +780,7 @@ data class AudioTrackInfo(
     val profile: String?,
     val isDefault: Boolean,
 ) {
-    val languageLabel: String?
-        get() = when (val code = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "und" }) {
-            null -> null
-            "de", "deu", "ger" -> "Deutsch"
-            "en", "eng" -> "Englisch"
-            "fr", "fra", "fre" -> "Französisch"
-            "es", "spa" -> "Spanisch"
-            "it", "ita" -> "Italienisch"
-            "ja", "jpn" -> "Japanisch"
-            "ko", "kor" -> "Koreanisch"
-            "ru", "rus" -> "Russisch"
-            "tr", "tur" -> "Türkisch"
-            "pt", "por" -> "Portugiesisch"
-            "pl", "pol" -> "Polnisch"
-            "nl", "nld", "dut" -> "Niederländisch"
-            else -> runCatching { java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.GERMANY) }
-                .getOrNull()?.takeIf { it.isNotBlank() && !it.equals(code, true) }
-                ?: code.uppercase()
-        }
+    val languageLabel: String? get() = languageLabelOf(language)
 
     /** Passt die Spur zur gewünschten Sprache? Ohne Sprachangabe in der Datei zählt der Spurname. */
     fun isLanguage(want: String): Boolean {
@@ -805,6 +812,21 @@ data class AudioTrackInfo(
         internal val BEST_FIRST: Comparator<AudioTrackInfo> =
             compareBy<AudioTrackInfo>({ it.isExtra }, { !it.isDefault }, { it.audioOrdinal })
     }
+
+    /** „Deutsch“, „Englisch (Kommentar)“ … */
+    val nameLabel: String
+        get() {
+            val base = languageLabel ?: title?.takeIf { it.isNotBlank() } ?: "Spur ${audioOrdinal + 1}"
+            return if (isExtra && languageLabel != null) "$base (${if (isDescriptive) "Hörfilm" else "Kommentar"})" else base
+        }
+
+    private val isDescriptive: Boolean
+        get() = "${title.orEmpty()} ${displayTitle.orEmpty()}".lowercase().let { n ->
+            listOf("audiodeskription", "audio description", "hörfilm", "descriptive").any { it in n }
+        }
+
+    val channelLabel: String?
+        get() = when (channels) { 8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; 1 -> "Mono"; else -> channels?.let { "$it Kanäle" } }
 
     val shortLabel: String
         get() {

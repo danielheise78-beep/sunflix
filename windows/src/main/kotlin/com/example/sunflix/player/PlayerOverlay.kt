@@ -51,7 +51,6 @@ private class PlayerUi {
     var muted by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var aspect by mutableFloatStateOf(0f)
-    var syncOpen by mutableStateOf(false)
     var subDelayMs by mutableLongStateOf(0L)
 }
 
@@ -134,15 +133,18 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
         player.titles().setTitle(if (idx >= 0) idx else 0)
     }
 
-    var controlsVisible by remember { mutableStateOf(true) }
-    var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val inMenuLikely = req.disc && ui.lengthMs < 10 * 60 * 1000L
-    LaunchedEffect(lastMove, ui.playing, inMenuLikely) {
-        controlsVisible = true
-        if (ui.playing && !inMenuLikely) { delay(3500); controlsVisible = false }
+    val osd = remember(req) {
+        lateinit var state: com.example.sunflix.ui.OsdState
+        state = com.example.sunflix.ui.OsdState(osdPlayer(req, ui, player, ::togglePause, ::seekTo) { state.hide(); openDiscMenu() })
+        state.show()
+        state
     }
+    LaunchedEffect(ui.playing) { osd.show() }
+    fun moveSubtitles(ms: Long) { ui.subDelayMs = ms; player.subpictures().setDelay(ms * 1000) }
+    fun openSync() { osd.show(); osd.open(com.example.sunflix.ui.subtitleDelayPanel({ ui.subDelayMs }, ::moveSubtitles)) }
 
-    BackHandler { onClose() }
+    BackHandler { if (osd.panel != null) osd.back() else onClose() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -151,7 +153,7 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
             .focusRequester(focus).focusable()
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                lastMove = System.currentTimeMillis()
+                osd.show()
                 val menu = com.example.sunflix.ui.PlayerMenu
                 if (com.example.sunflix.data.SleepTimer.prompt) {
                     when (e.key) {
@@ -180,21 +182,21 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
                     Key.M -> { ui.muted = !ui.muted; player.audio().setMute(ui.muted); true }
                     Key.I -> { com.example.sunflix.ui.PlayerStats.visible = !com.example.sunflix.ui.PlayerStats.visible; true }
                     // Untertitel verschieben: G = früher, H = später (wie in VLC)
-                    Key.G -> { ui.subDelayMs -= 100; player.subpictures().setDelay(ui.subDelayMs * 1000); ui.syncOpen = true; true }
-                    Key.H -> { ui.subDelayMs += 100; player.subpictures().setDelay(ui.subDelayMs * 1000); ui.syncOpen = true; true }
+                    Key.G -> { moveSubtitles(ui.subDelayMs - 100); openSync(); true }
+                    Key.H -> { moveSubtitles(ui.subDelayMs + 100); openSync(); true }
                     Key.F, Key.F11 -> { WindowControl.toggleFullscreen(); true }
-                    Key.Escape, Key.Backspace -> { onClose(); true }
+                    Key.Escape, Key.Backspace -> { if (osd.panel != null) osd.back() else onClose(); true }
                     else -> false
                 }
             }
-            .onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() }
+            .onPointerEvent(PointerEventType.Move) { osd.show() }
             .pointerInput(req) {
                 detectTapGestures(
-                    onTap = { togglePause(); lastMove = System.currentTimeMillis() },
+                    onTap = { if (osd.panel != null) osd.back() else { togglePause(); osd.show() } },
                     onDoubleTap = { WindowControl.toggleFullscreen() }
                 )
             }
-            .then(if (controlsVisible || !ui.playing) Modifier else Modifier.pointerHoverIcon(hiddenCursor))
+            .then(if (osd.visible || !ui.playing) Modifier else Modifier.pointerHoverIcon(hiddenCursor))
     ) {
         // Video
         frames.frame?.let { img ->
@@ -212,9 +214,34 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
             Text(it, Modifier.align(Alignment.Center).padding(32.dp).background(Night.copy(alpha = 0.9f), RoundedCornerShape(12.dp)).padding(16.dp), color = Color.White)
         }
 
-        if (controlsVisible || !ui.playing) Controls(req, ui, player, onClose, ::togglePause, ::seekBy, ::seekTo, ::setVolume, ::openDiscMenu)
+        com.example.sunflix.ui.PlayerOsd(
+            osd, req.title, req.itemId.takeIf { !req.disc }, onClose = onClose,
+            onPlayItem = { next -> SessionStore(context).client()?.let { Playback.play(context, it, next) } },
+            onRestart = { ms -> restart(req, ms) },
+            gestures = false,
+            keepOpen = !ui.playing || inMenuLikely,
+            centerFrom = 1080.dp,
+            leading = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { ui.muted = !ui.muted; player.audio().setMute(ui.muted) }) {
+                        Text(if (ui.muted || ui.volume == 0) "🔇" else "🔊", fontSize = 18.sp)
+                    }
+                    Slider(value = ui.volume / 150f, onValueChange = { setVolume((it * 150).toInt()) }, modifier = Modifier.width(130.dp))
+                    Text("${ui.volume} %", Modifier.padding(start = 8.dp), color = Color.White, fontSize = 12.sp)
+                }
+            },
+            trailing = { TextButton(onClick = { WindowControl.toggleFullscreen() }) { Text("⛶", color = Color.White, fontSize = 20.sp) } },
+            footer = {
+                Text(
+                    "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · G/H Untertitel früher/später · I Statistik · T Nachtmodus/Timer · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
+                    Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            },
+        )
+        if (req.disc && osd.visible && osd.panel == null) DiscPad(player, Modifier.align(Alignment.CenterEnd).padding(end = 28.dp))
 
-        // Statistik und Untertitel-Sync
+        // Wiedergabe-Informationen
         com.example.sunflix.ui.StatsPanel({
             listOf(
                 "Wiedergabe: VLC-Engine · " + when {
@@ -229,17 +256,11 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
                 "Untertitel-Verschiebung: ${ui.subDelayMs} ms",
                 "Position: ${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}",
             )
-        }, Modifier.align(Alignment.TopStart).padding(top = 70.dp))
-        if (ui.syncOpen) com.example.sunflix.ui.SubtitleSyncBar(
-            ui.subDelayMs,
-            onChange = { ms -> ui.subDelayMs = ms; player.subpictures().setDelay(ms * 1000) },
-            onClose = { ui.syncOpen = false },
-            modifier = Modifier.align(Alignment.Center)
-        )
+        }, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 86.dp))
 
         // Intro überspringen / Nächste Folge
         if (req.itemId != null && !req.disc) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 130.dp)) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = if (osd.visible) 180.dp else 40.dp)) {
                 com.example.sunflix.ui.PlayerExtras(
                     itemId = req.itemId,
                     position = { ui.timeMs },
@@ -256,8 +277,8 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
         var xrayClosed by remember { mutableStateOf(false) }
         val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
         if (!paused) xrayClosed = false
-        if (req.itemId != null && !req.disc && paused && !xrayClosed && !com.example.sunflix.data.SleepTimer.prompt) {
-            Box(Modifier.align(Alignment.CenterEnd).padding(top = 80.dp, bottom = 120.dp)) {
+        if (req.itemId != null && !req.disc && paused && !xrayClosed && osd.panel == null && !com.example.sunflix.data.SleepTimer.prompt) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(top = 90.dp, bottom = 170.dp)) {
                 com.example.sunflix.ui.XRayPanel(req.itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
                     player.controls().setTime(ms); xrayClosed = true; player.controls().play()
                 })
@@ -297,87 +318,54 @@ private fun displayAspect(mp: MediaPlayer): Float = runCatching {
     if (t.height() > 0) t.width() * sar / t.height() else 0f
 }.getOrDefault(0f)
 
-@Composable
-private fun BoxScope.Controls(
-    req: PlayRequest, ui: PlayerUi, player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer, onClose: () -> Unit,
-    togglePause: () -> Unit, seekBy: (Long) -> Unit, seekTo: (Long) -> Unit, setVolume: (Int) -> Unit, openDiscMenu: () -> Unit,
-) {
-    val scrim = Color.Black.copy(alpha = 0.6f)
-    Row(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth().background(scrim).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TextButton(onClick = onClose) { Text("✕", color = Color.White, fontSize = 22.sp) }
-        Text(req.title, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        TrackMenu(player, "🔊 Ton", audio = true)
-        TrackMenu(player, "💬 Untertitel", audio = false)
-        TextButton(onClick = { ui.syncOpen = !ui.syncOpen }) { Text("⏱ Sync", color = Color.White) }
-        com.example.sunflix.ui.StatsToggle()
-        com.example.sunflix.ui.PlayerMenuToggle()
-        if (req.disc) Button(onClick = openDiscMenu) { Text("Disc-Menü", fontWeight = FontWeight.Bold) }
-        TextButton(onClick = { WindowControl.toggleFullscreen() }) { Text("⛶", color = Color.White, fontSize = 20.sp) }
-    }
-
-    if (req.disc) DiscPad(player, Modifier.align(Alignment.CenterEnd).padding(end = 28.dp))
-
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(scrim).padding(horizontal = 24.dp, vertical = 10.dp)) {
-        if (ui.lengthMs > 0) {
-            var dragging by remember { mutableStateOf(false) }
-            var dragValue by remember { mutableFloatStateOf(0f) }
-            Slider(
-                value = (if (dragging) dragValue else ui.timeMs.toFloat() / ui.lengthMs).coerceIn(0f, 1f),
-                onValueChange = { dragging = true; dragValue = it },
-                onValueChangeFinished = { seekTo((dragValue * ui.lengthMs).toLong()); dragging = false }
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = { seekBy(-10_000) }) { Text("−10 s") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = togglePause) { Text(if (ui.playing) "❚❚ Pause" else "▶ Weiter") }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = { seekBy(30_000) }) { Text("+30 s") }
-            Spacer(Modifier.width(20.dp))
-            TextButton(onClick = { ui.muted = !ui.muted; player.audio().setMute(ui.muted) }) {
-                Text(if (ui.muted || ui.volume == 0) "🔇" else "🔊", fontSize = 18.sp)
-            }
-            Slider(
-                value = ui.volume / 150f, onValueChange = { setVolume((it * 150).toInt()) },
-                modifier = Modifier.width(140.dp)
-            )
-            Text("${ui.volume} %", color = Color.White, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Text("${fmt(ui.timeMs)} / ${fmt(ui.lengthMs)}", color = Color.White)
-        }
-        Text(
-            "Leertaste Pause · ←/→ spulen · ↑/↓ Lautstärke · F Vollbild · M stumm · G/H Untertitel früher/später · I Statistik · T Nachtmodus/Timer · Esc schließen" + if (req.disc) " · Pfeile/Enter im Disc-Menü" else "",
-            color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp
-        )
-    }
+/** Denselben Titel an derselben Stelle neu starten (andere Tonspur vom Server anfordern). */
+private fun restart(req: PlayRequest, ms: Long) {
+    val client = SessionStore(AppContext).client() ?: return
+    val id = req.itemId ?: return
+    Playback.reload(AppContext, client, id, ms)
 }
 
-@Composable
-private fun TrackMenu(player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer, label: String, audio: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    var tracks by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    var selected by remember { mutableIntStateOf(-1) }
-    Box {
-        TextButton(onClick = {
-            tracks = runCatching {
-                (if (audio) player.audio().trackDescriptions() else player.subpictures().trackDescriptions()).map { it.id() to it.description() }
-            }.getOrDefault(emptyList())
-            selected = runCatching { if (audio) player.audio().track() else player.subpictures().track() }.getOrDefault(-1)
-            open = true
-        }) { Text(label, color = Color.White) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (tracks.isEmpty()) DropdownMenuItem(text = { Text("Keine weiteren Spuren") }, onClick = { open = false })
-            tracks.forEach { (id, name) ->
-                DropdownMenuItem(
-                    text = { Text((if (id == selected) "✓ " else "    ") + (if (id == -1) "Aus" else name)) },
-                    onClick = { if (audio) player.audio().setTrack(id) else player.subpictures().setTrack(id); open = false }
-                )
-            }
-        }
+/** Verbindet die gemeinsame Steuerung mit VLC. */
+private fun osdPlayer(
+    req: PlayRequest, ui: PlayerUi, player: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer,
+    toggle: () -> Unit, seek: (Long) -> Unit, discMenu: () -> Unit,
+) = object : com.example.sunflix.ui.OsdPlayer {
+    override val playing get() = ui.playing
+    override val positionMs get() = ui.timeMs
+    override val durationMs get() = ui.lengthMs.coerceAtLeast(0)
+    override fun togglePause() = toggle()
+    override fun seekTo(ms: Long) = seek(ms)
+
+    private fun audioTracks() = runCatching { player.audio().trackDescriptions().filter { it.id() >= 0 } }.getOrDefault(emptyList())
+    private fun converted() = req.url.contains("master.m3u8")
+
+    override fun audioOrdinal() = if (converted()) -1 else audioTracks().indexOfFirst { it.id() == player.audio().track() }
+    override fun selectAudio(ordinal: Int): Boolean {
+        if (converted()) return false
+        val t = audioTracks().getOrNull(ordinal) ?: return false
+        player.audio().setTrack(t.id())
+        return true
+    }
+
+    override fun ownAudioTracks() = audioTracks().map { t ->
+        com.example.sunflix.ui.OsdOption(com.example.sunflix.ui.vlcTrackLabel(t.description()), selected = t.id() == player.audio().track()) { player.audio().setTrack(t.id()) }
+    }
+
+    override fun subtitleTracks(): List<com.example.sunflix.ui.OsdOption> {
+        val now = runCatching { player.subpictures().track() }.getOrDefault(-1)
+        val list = runCatching { player.subpictures().trackDescriptions().filter { it.id() >= 0 } }.getOrDefault(emptyList())
+        return listOf(com.example.sunflix.ui.OsdOption("Aus", selected = now < 0) { player.subpictures().setTrack(-1) }) +
+            list.map { t -> com.example.sunflix.ui.OsdOption(com.example.sunflix.ui.vlcTrackLabel(t.description()), selected = t.id() == now) { player.subpictures().setTrack(t.id()) } }
+    }
+
+    override fun speed() = runCatching { player.status().rate() }.getOrDefault(1f)
+    override fun setSpeed(speed: Float) { player.controls().setRate(speed) }
+
+    override fun extraOptions(open: (com.example.sunflix.ui.OsdPanel) -> Unit) = buildList {
+        if (req.disc) add(com.example.sunflix.ui.OsdOption("Disc-Menü") { discMenu() })
+        add(com.example.sunflix.ui.OsdOption("Untertitel verschieben") {
+            open(com.example.sunflix.ui.subtitleDelayPanel({ ui.subDelayMs }) { ms -> ui.subDelayMs = ms; player.subpictures().setDelay(ms * 1000) })
+        })
     }
 }
 

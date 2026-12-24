@@ -152,6 +152,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     val appContext = androidx.compose.ui.platform.LocalContext.current
     remember(client) { com.example.sunflix.data.AdminState.init(appContext, client); com.example.sunflix.data.HttpCache.init(appContext); true }
     com.example.sunflix.ui.CrashDialog()
+    com.example.sunflix.ui.DeletePromptHost()
     androidx.compose.runtime.LaunchedEffect(client) {
         com.example.sunflix.data.HttpCache.init(appContext)
         // Lokale oder externe Adresse? Ggf. Server wecken
