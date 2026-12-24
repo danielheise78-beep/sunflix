@@ -52,6 +52,12 @@ data class EmbyItem(
     val hasSubtitles: Boolean = false,
     val is3D: Boolean = false,
 ) {
+    /** Schon angefangen? Dann „Fortsetzen“ anbieten (Discs mit Menü starten immer von vorne). */
+    val canResume: Boolean get() = resumeMs > 5_000 && !isIso
+
+    /** Hier geht es beim Abspielen weiter; 0 = von vorne */
+    val startMs: Long get() = if (canResume) resumeMs else 0L
+
     /** 4K / 1080p / 720p / SD für die Plakette */
     val resLabel: String?
         get() {

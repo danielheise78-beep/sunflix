@@ -77,6 +77,8 @@ class PlaybackReporter(context: Context, private val itemId: String, url: String
         CoroutineScope(Dispatchers.IO).launch {
             withContext(NonCancellable) {
                 runCatching { c.reportStopped(body(positionMs, false)) }
+                // Erst jetzt kennt der Server die neue Stelle → Seiten neu laden, damit „Fortsetzen“ sofort erscheint
+                withContext(Dispatchers.Main) { com.example.sunflix.data.DataRefresh.bump() }
                 if (transcoding) c.stopEncoding(playSessionId)
                 // 🏆 Familien-Liga: Punkte, wenn zu Ende geschaut
                 com.example.sunflix.data.League.afterPlayback(c, itemId)

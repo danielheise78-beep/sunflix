@@ -179,10 +179,10 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
                 PillButton(
                     when {
                         next == null -> "▶  Abspielen"
-                        target.resumeMs > 60_000 -> "▶  $label fortsetzen"
+                        target.canResume -> "▶  $label fortsetzen"
                         else -> "▶  $label ansehen"
                     },
-                    onClick = { Playback.play(context, client, target, if (target.resumeMs > 60_000) target.resumeMs else 0L) },
+                    onClick = { Playback.play(context, client, target, target.startMs) },
                     primary = true,
                     focusRequester = playFocus
                 )
@@ -275,7 +275,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
             // Direkt abspielen (auf Touch-Geräten tippbar; auf TV öffnet OK die Folge ohne doppelten Fokus)
             Box(
                 Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
-                    .then(if (!tv) Modifier.clickable { Playback.play(context, client, ep, if (ep.resumeMs > 60_000) ep.resumeMs else 0L) } else Modifier),
+                    .then(if (!tv) Modifier.clickable { Playback.play(context, client, ep, ep.startMs) } else Modifier),
                 contentAlignment = Alignment.Center
             ) { Text("▶", color = Color.White) }
             if (ep.played) Box(

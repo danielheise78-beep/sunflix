@@ -638,7 +638,7 @@ fun QuickMenu(item: EmbyItem, client: EmbyClient, expanded: Boolean, onDismiss: 
         Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, maxLines = 1)
         if (!item.isFolder) androidx.compose.material3.DropdownMenuItem(
             text = { Text("▶ Abspielen") },
-            onClick = guard { onDismiss(); com.example.sunflix.player.Playback.play(context, client, item, if (item.resumeMs > 60_000) item.resumeMs else 0L) }
+            onClick = guard { onDismiss(); com.example.sunflix.player.Playback.play(context, client, item, item.startMs) }
         )
         androidx.compose.material3.DropdownMenuItem(
             text = { Text(if (item.favorite) "★ Von meiner Liste entfernen" else "☆ Auf meine Liste") },

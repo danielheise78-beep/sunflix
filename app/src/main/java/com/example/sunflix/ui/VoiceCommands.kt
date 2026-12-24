@@ -60,7 +60,7 @@ suspend fun runVoiceCommand(
             val target = if (item.type == "Series") client.nextUp(item.id) ?: client.episodes(item.id).firstOrNull() else client.item(item.id)
             if (target == null) VoiceResult.Open(item)
             else {
-                Playback.play(context, client, target, if (target.resumeMs > 60_000) target.resumeMs else 0L)
+                Playback.play(context, client, target, target.startMs)
                 VoiceResult.Played(if (target.type == "Episode") "${item.name} – ${target.subtitle ?: target.name}" else target.name)
             }
         }

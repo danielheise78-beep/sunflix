@@ -121,7 +121,7 @@ private fun DetailContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             Spacer(Modifier.height(12.dp))
 
-            val canResume = item.resumeMs > 60_000 && !item.isIso
+            val canResume = item.canResume
             val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             TvInitialFocus(playFocus, item.id)
             androidx.compose.foundation.layout.FlowRow(
@@ -134,14 +134,14 @@ private fun DetailContent(
                         canResume -> "▶  Fortsetzen ${com.example.sunflix.data.Subtitles.formatTime(item.resumeMs)}"
                         else -> "▶  Abspielen"
                     },
-                    onClick = { Playback.play(context, client, item, if (canResume) item.resumeMs else 0L) },
+                    onClick = { Playback.play(context, client, item, item.startMs) },
                     primary = true,
                     focusRequester = playFocus
                 )
+                if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
                 MoreButton(more) { more = !more }
             }
             MorePanel(more) {
-                if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
                 DownloadSection(client, item)
                 if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))
