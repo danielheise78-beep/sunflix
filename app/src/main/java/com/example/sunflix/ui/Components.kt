@@ -202,6 +202,31 @@ fun <T> rememberCachedLoad(vararg keys: Any?, cached: suspend () -> T, block: su
     }
 }
 
+/**
+ * Wie [rememberCachedLoad], zeigt aber schon Teilergebnisse: [block] meldet sie über seinen Parameter.
+ * Ist bereits ein (vollständiger) alter Stand sichtbar, bleibt der stehen, bis der neue komplett ist.
+ */
+@Composable
+fun <T> rememberPagedLoad(vararg keys: Any?, cached: suspend () -> T, block: suspend (suspend (T) -> Unit) -> T): State<Load<T>> {
+    val memory = LocalScreenMemory.current
+    val slot = listOf(currentCompositeKeyHash, *keys)
+    val known = rememberKnown<T>(memory, slot)
+    return produceState(known ?: Load.Loading, *keys) {
+        var have = known != null && value === known
+        if (!have) runCatching { cached() }.getOrNull()?.let { v ->
+            if (!(v is Collection<*> && v.isEmpty())) { value = Load.Ok(v); have = true }
+        }
+        var partial = false
+        try {
+            value = Load.Ok(block { part -> if (!have) { value = Load.Ok(part); partial = true } }).also { memory?.loads?.put(slot, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!have && !partial) value = Load.Err(e.message ?: e.javaClass.simpleName)
+        }
+    }
+}
+
 @Composable
 fun <T> LoadView(state: Load<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     when (state) {
@@ -405,7 +430,7 @@ fun PosterCard(
             )
             CoverImage(item, client, wide)
             // 🖼 Cover-Gestaltung: Hülle, Rahmen und Plaketten
-            CoverTreatment(item, wide)
+            CoverTreatment(CoverTech.withTech(item, client), wide)
             if (CoverArt.style == "off" || !(CoverArt.style == "case" || CoverArt.style == "slim"))
                 item.discLabel?.let { DiscBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             // Gesehen-Häkchen und Weiterschauen-Balken (wie in Emby)

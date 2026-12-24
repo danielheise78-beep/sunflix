@@ -72,12 +72,13 @@ fun FolderScreen(
     val prefs = remember { context.getSharedPreferences("sunflix_views", android.content.Context.MODE_PRIVATE) }
     var view by remember(folder.id) { mutableStateOf(prefs.getString(folder.id, "grid") ?: "grid") }
 
-    val children by rememberCachedLoad(folder, sort, descending, unwatched, cached = {
+    val detailed = view == "list"   // nur die Listenansicht zeigt Beschreibung und Genres
+    val children by rememberPagedLoad(folder, sort, descending, unwatched, detailed, cached = {
         val off = client.offline()
-        if (sortable) off.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched)
+        if (sortable) off.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched, detailed)
         else off.browse(folder.id, folder.type, folder.collectionType)
-    }) {
-        if (sortable) client.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched)
+    }) { showPart ->
+        if (sortable) client.browse(folder.id, folder.type, folder.collectionType, sort, descending, unwatched, detailed, showPart)
         else client.browse(folder.id, folder.type, folder.collectionType)
     }
 

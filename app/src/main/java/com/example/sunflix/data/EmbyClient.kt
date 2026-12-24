@@ -42,6 +42,12 @@ class EmbyClient(
     private val keyName: String get() = if (isJellyfin) "ApiKey" else "api_key"
 
     companion object {
+        /** Für große Listen: nur was die Kachel zeigt. MediaStreams & Co. machen die Antwort riesig und den Server langsam. */
+        private const val LIST_FIELDS = "ProductionYear,CommunityRating,OfficialRating,Path,Video3DFormat"
+        private const val LIST_IMAGES = "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
+        const val FIRST_PAGE = 60
+        const val NEXT_PAGE = 1000
+
         private const val FIELDS = "Overview,Path,ProductionYear,Genres,CommunityRating,OfficialRating,PrimaryImageAspectRatio,MediaStreams,Video3DFormat" +
             "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
 
@@ -179,11 +185,14 @@ class EmbyClient(
             }
         }
 
-    private fun parseItems(json: String): List<EmbyItem> {
+    private suspend fun parseItems(json: String): List<EmbyItem> = parsePage(json).first
+
+    /** Einträge + Anzahl, die der Server geliefert hat (vor dem Kinder-Filter). Nie im Oberflächen-Thread auswerten. */
+    private suspend fun parsePage(json: String): Pair<List<EmbyItem>, Int> = withContext(Dispatchers.Default) {
         val trimmed = json.trimStart()
         val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("Items") ?: JSONArray()
         // Kinder-Modus filtert überall zentral
-        return List(arr.length()) { EmbyItem.from(arr.getJSONObject(it)) }.filter { KidsMode.allows(it) }
+        List(arr.length()) { EmbyItem.from(arr.getJSONObject(it)) }.filter { KidsMode.allows(it) } to arr.length()
     }
 
     suspend fun login(user: String, password: String): LoginResult {
@@ -305,6 +314,10 @@ class EmbyClient(
     fun isSortableFolder(type: String?, collectionType: String?): Boolean =
         libraryTypes(type, collectionType) != null || type == "BoxSet"
 
+    /**
+     * Inhalt einer Bibliothek in Etappen: erst eine kleine Seite (sofort sichtbar), dann der Rest.
+     * [onPage] bekommt jeweils die gesamte bisherige Liste. [detailed] = mit Beschreibung und Genres (Listenansicht).
+     */
     suspend fun browse(
         parentId: String,
         type: String?,
@@ -312,20 +325,34 @@ class EmbyClient(
         sort: SortOption = SortOption.Name,
         descending: Boolean = false,
         unwatchedOnly: Boolean = false,
+        detailed: Boolean = false,
+        onPage: suspend (List<EmbyItem>) -> Unit = {},
     ): List<EmbyItem> {
         val include = libraryTypes(type, collectionType)
         if (include == null && type != "BoxSet") return children(parentId)
-        return parseItems(
-            call(
-                "GET",
-                "/Users/$userId/Items?ParentId=$parentId" +
-                    (if (include != null) "&Recursive=true&IncludeItemTypes=$include" else "") +
-                    "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" +
-                    (if (unwatchedOnly) "&Filters=IsUnplayed" else "") +
-                    "&Fields=$FIELDS"
-            )
-        )
+        val query = "/Users/$userId/Items?ParentId=$parentId" +
+            (if (include != null) "&Recursive=true&IncludeItemTypes=$include" else "") +
+            "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" +
+            (if (unwatchedOnly) "&Filters=IsUnplayed" else "") +
+            "&Fields=$LIST_FIELDS${if (detailed) ",Overview,Genres" else ""}$LIST_IMAGES&EnableTotalRecordCount=false"
+        // Zufällig: jede Anfrage würfelt neu – daher nicht aufteilen
+        if (sort == SortOption.Random) return parseItems(call("GET", query))
+        val all = LinkedHashMap<String, EmbyItem>()   // doppelte Einträge an Seitengrenzen vermeiden
+        var start = 0
+        while (true) {
+            val limit = if (start == 0) FIRST_PAGE else NEXT_PAGE
+            val (items, delivered) = parsePage(call("GET", "$query&StartIndex=$start&Limit=$limit"))
+            items.forEach { all[it.id] = it }
+            start += delivered
+            // Mehr als verlangt = Server kennt keine Seiten, dann ist schon alles da
+            if (delivered != limit) return all.values.toList()
+            onPage(all.values.toList())
+        }
     }
+
+    /** Auflösung, HDR, Ton und Untertitel für einige Titel (Cover-Plaketten). */
+    suspend fun techInfo(ids: List<String>): List<EmbyItem> =
+        parseItems(call("GET", "/Users/$userId/Items?Ids=${ids.joinToString(",")}&Fields=MediaStreams,Video3DFormat,OfficialRating&EnableImages=false"))
 
     /** Trailer, die neben dem Film auf dem Server liegen. */
     suspend fun localTrailers(itemId: String): List<EmbyItem> =
@@ -597,13 +624,9 @@ class EmbyClient(
                     "&Fields=Overview,ProductionYear,CommunityRating,OfficialRating,PrimaryImageAspectRatio,PremiereDate" +
                     "&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
             )
-            val trimmed = raw.trimStart()
-            val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("Items") ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                val item = EmbyItem.from(arr.getJSONObject(i))
-                if (KidsMode.allows(item)) out += item
-            }
-            if (arr.length() < page) break
+            val (items, delivered) = parsePage(raw)
+            out += items
+            if (delivered < page) break
             start += page
         }
         return out
