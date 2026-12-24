@@ -179,14 +179,16 @@ fun SortPillsBar(
     Box(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = hPad, vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(horizontal = if (isCrystal) 0.dp else hPad, vertical = 6.dp)
+            .then(
+                if (isCrystal) Modifier else Modifier.clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            )
     ) {
         LazyRow(
             modifier = if (tv) Modifier.focusRestorer() else Modifier,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = if (isCrystal) hPad + 4.dp else 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

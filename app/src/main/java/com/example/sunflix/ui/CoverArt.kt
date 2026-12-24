@@ -89,7 +89,7 @@ object CoverArt {
 
 /** Zeichnet Hülle/Rahmen und Plaketten über das Cover (innerhalb der Cover-Box). */
 @Composable
-fun BoxScope.CoverTreatment(item: EmbyItem, wide: Boolean) {
+fun BoxScope.CoverTreatment(item: EmbyItem, wide: Boolean, bottomInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val style = CoverArt.style
     if (style == "off") return
     val video = item.type == "Movie" || item.type == "Episode" || item.type == "Video" || item.type == "MusicVideo"
@@ -144,7 +144,7 @@ fun BoxScope.CoverTreatment(item: EmbyItem, wide: Boolean) {
         val top = !bottom && !wide && (style == "case" || style == "slim")
         Row(
             Modifier.align(align)
-                .padding(start = 5.dp, end = 5.dp, top = if (top) 26.dp else 5.dp, bottom = if (bottom) 9.dp else 5.dp),
+                .padding(start = 5.dp, end = 5.dp, top = if (top) 26.dp else 5.dp, bottom = if (bottom) 9.dp + bottomInset else 5.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             val glass = com.example.sunflix.ui.theme.SkinState.current.glass

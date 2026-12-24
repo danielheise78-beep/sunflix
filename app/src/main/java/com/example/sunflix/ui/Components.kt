@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -256,7 +257,11 @@ fun TopBar(
             Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (onBack != null) {
+            val crystal = isCrystal
+            if (onBack != null && crystal) {
+                GlassIconButton(Glyph.Back, "Zurück", onBack)
+                Spacer(Modifier.width(12.dp))
+            } else if (onBack != null) {
                 Box(
                     Modifier
                         .size(36.dp)
@@ -271,22 +276,29 @@ fun TopBar(
                 }
                 Spacer(Modifier.width(12.dp))
             }
-            if (onBack == null && title == "Sunflix") {
+            if (onBack == null && title == "Sunflix" && crystal) Column {
+                ClockText()
+                SunflixWordmark()
+            } else if (onBack == null && title == "Sunflix") {
                 SunflixWordmark()
                 Spacer(Modifier.width(14.dp))
                 ClockText()
             } else Text(
                 title,
-                style = MaterialTheme.typography.titleLarge,
+                style = when {
+                    !crystal -> MaterialTheme.typography.titleLarge
+                    onBack != null && !wide -> MaterialTheme.typography.headlineSmall
+                    else -> MaterialTheme.typography.headlineMedium
+                },
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = crystal)
             )
-            Spacer(Modifier.weight(1f))
+            if (!crystal || (onBack == null && title == "Sunflix")) Spacer(Modifier.weight(1f))
             actions()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color0White.copy(alpha = 0.06f)))
+        if (!isCrystal) Box(Modifier.fillMaxWidth().height(1.dp).background(Color0White.copy(alpha = 0.06f)))
     }
 }
 
@@ -303,6 +315,11 @@ fun ClockText(modifier: Modifier = Modifier) {
         }
     }
     val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("EE dd.MM. · HH:mm", java.util.Locale.GERMANY) }
+    if (isCrystal) {
+        Text(now.format(fmt), modifier, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        return
+    }
     Text(
         now.format(fmt),
         modifier
@@ -320,6 +337,10 @@ fun ClockText(modifier: Modifier = Modifier) {
 fun SunflixWordmark() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val skin = com.example.sunflix.ui.theme.LocalSkin.current
+        if (skin.crystal) {
+            Text(skin.logoFirst + skin.logoSecond, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold, color = Color0White)
+            return@Row
+        }
         Text(skin.logoSymbol, fontSize = 24.sp, color = SunOrange)
         Spacer(Modifier.width(6.dp))
         Text(skin.logoFirst, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if (skin.themed) skin.primary else SunYellow)
@@ -330,6 +351,15 @@ fun SunflixWordmark() {
 @Composable
 fun SectionTitle(text: String) {
     val tv = isTvDevice()
+    if (isCrystal) {
+        // Großer, schlichter Titel ohne Strich und ohne Emoji davor
+        Text(
+            text.dropWhile { !it.isLetterOrDigit() && it != '„' }.ifEmpty { text },
+            Modifier.padding(start = if (tv) 28.dp else 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+            fontSize = 21.sp, lineHeight = 25.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold, color = Color0White
+        )
+        return
+    }
     Row(
         Modifier.padding(start = if (tv) 28.dp else 16.dp, end = if (tv) 28.dp else 16.dp, top = 20.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -375,7 +405,11 @@ fun PosterCard(
     val skinFocus = com.example.sunflix.ui.theme.SkinState.current.focus
     var longKey by remember { mutableStateOf(false) }
     var keyDownAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, label = "focus")
+    val crystal = isCrystal
+    val radius = if (crystal) 16.dp else 10.dp
+    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed && crystal) 0.96f else if (focused) (if (crystal) 1.1f else 1.08f) else 1f, label = "focus")
     Column(
         sized
             .onFocusChanged {
@@ -400,7 +434,12 @@ fun PosterCard(
                 }
             }
             .then(back.modifier)
-            .combinedClickable(onClick = open, onLongClick = { menu = true })
+            // „Kristall“: Kachel gibt beim Drücken nach, statt einen eckigen Schimmer zu zeigen
+            .combinedClickable(
+                interactionSource = touch,
+                indication = if (crystal) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = open, onLongClick = { menu = true }
+            )
     ) {
         // Schnellmenü per langem Druck
         QuickMenu(item, client, expanded = menu, onDismiss = { menu = false }, onOpen = open)
@@ -410,14 +449,14 @@ fun PosterCard(
                 .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .graphicsLayer {
                     scaleX = scale; scaleY = scale
-                    shadowElevation = if (focused) 22f else 6f
-                    shape = RoundedCornerShape(10.dp); clip = true
+                    shadowElevation = if (focused) (if (crystal) 40f else 22f) else 6f
+                    shape = RoundedCornerShape(radius); clip = true
                 }
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(
                     if (focused) (if (skinFocus != null) 2.dp else 3.dp) else 1.dp,
                     if (focused) (skinFocus ?: Color0White) else Color0White.copy(alpha = 0.08f),
-                    RoundedCornerShape(10.dp)
+                    RoundedCornerShape(radius)
                 )
         ) {
             // Name liegt immer darunter – sichtbar, solange kein Bild da ist oder es fehlt
@@ -430,11 +469,13 @@ fun PosterCard(
             )
             CoverImage(item, client, wide)
             // 🖼 Cover-Gestaltung: Hülle, Rahmen und Plaketten
-            CoverTreatment(CoverTech.withTech(item, client), wide)
+            val inProgress = item.resumeMs > 0 && (item.runTimeTicks ?: 0L) > 0
+            if (crystal) CrystalTileOverlay(item, focused)
+            CoverTreatment(CoverTech.withTech(item, client), wide, bottomInset = if (crystal && inProgress) 18.dp else 0.dp)
             if (CoverArt.style == "off" || !(CoverArt.style == "case" || CoverArt.style == "slim"))
                 item.discLabel?.let { DiscBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             // Gesehen-Häkchen und Weiterschauen-Balken (wie in Emby)
-            if (item.played) {
+            if (item.played && !crystal) {
                 Text(
                     "✓",
                     Modifier.align(Alignment.TopEnd).padding(6.dp)
@@ -445,7 +486,7 @@ fun PosterCard(
                 )
             }
             val total = item.runTimeTicks?.div(10_000) ?: 0L
-            if (item.resumeMs > 0 && total > 0) {
+            if (item.resumeMs > 0 && total > 0 && !crystal) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(12.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, Night.copy(alpha = 0.78f)))))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color0White.copy(alpha = 0.25f))) {
@@ -456,6 +497,8 @@ fun PosterCard(
                 }
             }
         }
+        // Bei „Kristall“ steht der Name der Bibliothek schon im Bild
+        if (crystal && wide && (item.type == "CollectionFolder" || item.type == "UserView")) return@Column
         Text(
             item.name,
             style = MaterialTheme.typography.bodySmall,
@@ -528,6 +571,7 @@ fun PosterRow(
     // in „Weiterschauen“), werden alle Kacheln quer – Filme bekommen dann ihr Hintergrundbild.
     val wide = items.any { it.isWide }
     val tv = isTvDevice()
+    val crystal = isCrystal
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pin = remember(density) { pinnedBringIntoView(with(density) { 24.dp.toPx() }) }
     androidx.compose.runtime.CompositionLocalProvider(
@@ -539,15 +583,19 @@ fun PosterRow(
             modifier = (if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
                 .then(if (tv) Modifier.focusRestorer() else Modifier),
             // Etwas Luft, damit das vergrößerte Cover nicht abgeschnitten wird (auf 4K-TV größer)
-            contentPadding = PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = if (tv) 14.dp else 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp)
+            contentPadding = PaddingValues(horizontal = if (tv) 28.dp else if (crystal) 20.dp else 16.dp, vertical = if (tv) (if (crystal) 18.dp else 14.dp) else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) (if (crystal) 24.dp else 20.dp) else if (crystal) 14.dp else 12.dp)
         ) {
             items(items, key = { it.id }) {
                 PosterCard(
                     it,
                     client,
                     onClick = { onOpen(it) },
-                    width = if (tv) (if (wide) 232.dp else 142.dp) else (if (wide) 200.dp else 120.dp),
+                    width = when {
+                        crystal -> if (tv) (if (wide) 264.dp else 154.dp) else (if (wide) 232.dp else 128.dp)
+                        tv -> if (wide) 232.dp else 142.dp
+                        else -> if (wide) 200.dp else 120.dp
+                    },
                     wide = wide,
                     subtitle = subtitleOf(it)
                 )

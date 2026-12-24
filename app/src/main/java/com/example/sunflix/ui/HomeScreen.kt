@@ -41,7 +41,15 @@ fun HomeScreen(
     val tv = isTvDevice()
     val homeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     TvInitialFocus(homeFocus, libraries is Load.Ok)
-    val actions: @Composable () -> Unit = {
+    val crystal = isCrystal
+    val actions: @Composable () -> Unit = if (crystal) ({
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop) GlassIconButton(Glyph.Mic, "Sprachsuche", onVoice)
+            if (onFavorites != null) GlassIconButton(Glyph.Star, "Favoriten", onFavorites)
+            if (onLeague != null && com.example.sunflix.data.League.available) GlassIconButton(Glyph.Trophy, "Familien-Liga", onLeague)
+            if (onSwitchProfile != null) GlassIconButton(Glyph.Person, "Profil wechseln: ${profileName.ifBlank { "Profil" }}", onSwitchProfile)
+        }
+    }) else ({
         val btnMod = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
         // Sprachsuche direkt von der Startseite
         if (onVoice != null && !com.example.sunflix.data.Platform.isDesktop)
@@ -53,7 +61,7 @@ fun HomeScreen(
         if (onSwitchProfile != null) TextButton(onClick = onSwitchProfile, modifier = btnMod) {
             Text("👤 ${profileName.ifBlank { "Profil" }}", maxLines = 1)
         }
-    }
+    })
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pinRows = remember(density) { pinnedBringIntoView(with(density) { 44.dp.toPx() }) }
 
@@ -212,7 +220,7 @@ private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
     val tv = isTvDevice()
     androidx.compose.foundation.lazy.LazyRow(
         modifier = if (tv) Modifier.focusRestorer() else Modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 28.dp else 16.dp, vertical = 12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (tv) 28.dp else if (isCrystal) 20.dp else 16.dp, vertical = 12.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
     ) {
         items(libs.size, key = { libs[it].id }) { i ->
@@ -228,7 +236,7 @@ private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
                 else -> "📁"
             }
             val back = rememberReturnFocus("reiter", lib.id)
-            PillButton("$icon  ${lib.name}", { back.mark(); onOpen(lib) }, modifier = back.modifier)
+            PillButton(if (isCrystal) lib.name else "$icon  ${lib.name}", { back.mark(); onOpen(lib) }, modifier = back.modifier, glyph = glyphForLibrary(lib))
         }
     }
 }

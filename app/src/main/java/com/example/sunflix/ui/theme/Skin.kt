@@ -27,6 +27,8 @@ data class Skin(
     val glass: Boolean = false,
     /** Farbe des Fokus-Rahmens (Fernbedienung); null = Standard */
     val focus: Color? = null,
+    /** „Kristall“: schwebende Glas-Leisten, Liniensymbole, große Titel und neue Kacheln */
+    val crystal: Boolean = false,
 ) {
     /** Bei Themen-Skins wird „Sun“ im Logo in der Hauptfarbe gezeigt. */
     val themed: Boolean get() = effect != Effect.None
@@ -158,7 +160,27 @@ object Skins {
         focus = Color(0xFF3D8BFF),
     )
 
-    val all = listOf(Standard, Modern, Cinema, Christmas, NewYear, Party)
+    /** „Kristall“: schwarzer Hintergrund, Milchglas, Weiß als Akzent – ruhig und aufgeräumt. */
+    val Crystal = Skin(
+        id = "crystal",
+        label = "◈ Kristall (Glas-Look)",
+        primary = Color.White,
+        onPrimary = Color(0xFF0B0B0D),
+        highlight = Color(0xFFE9E9EF),
+        secondary = Color(0xFF8AB4FF),
+        background = Color(0xFF000000),
+        surface = Color(0xFF17171A),
+        surfaceHigh = Color(0xFF27272B),
+        muted = Color(0xFFA2A2AB),
+        logoSymbol = "",
+        logoFirst = "Sun",
+        logoSecond = "flix",
+        glass = true,
+        focus = Color.White,
+        crystal = true,
+    )
+
+    val all = listOf(Standard, Crystal, Modern, Cinema, Christmas, NewYear, Party)
 
     /** "auto" = Weihnachten vom 1. Dezember bis 6. Januar, sonst Standard. */
     fun resolve(setting: String): Skin = when (setting) {

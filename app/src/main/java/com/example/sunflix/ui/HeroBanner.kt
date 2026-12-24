@@ -62,11 +62,18 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // „Kristall“: Banner als abgerundete Karte mit Rand, Inhalt mittig (Handy) bzw. links (breit)
+    val crystal = isCrystal
+    val centered = crystal && !isWideLayout()
+    BoxWithConstraints(
+        if (crystal) Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+        else Modifier.fillMaxWidth()
+    ) {
         // Schmales Breitbild-Banner (ca. 2,4 : 1), höchstens 300 dp hoch
         // …und nie mehr als 40 % der Bildschirmhöhe (wichtig im Querformat am Handy)
         val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-        val height = minOf((maxWidth * 0.42f).coerceIn(170.dp, 300.dp), (screenH * 0.40f).coerceAtLeast(130.dp))
+        val height = if (crystal) minOf((maxWidth * if (centered) 1.02f else 0.44f).coerceIn(200.dp, 420.dp), (screenH * 0.52f).coerceAtLeast(150.dp))
+        else minOf((maxWidth * 0.42f).coerceIn(170.dp, 300.dp), (screenH * 0.40f).coerceAtLeast(130.dp))
         Crossfade(targetState = items[index % items.size], animationSpec = tween(900), label = "hero") { item ->
             Box(Modifier.fillMaxWidth().height(height)) {
                 AsyncImage(
@@ -76,11 +83,14 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 )
                 // Verläufe für edle Kinokontraste und gestochen scharfe Lesbarkeit
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 0.72f to Night.copy(alpha = 0.65f), 1f to Night)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Night.copy(alpha = 0.86f), 0.52f to Night.copy(alpha = 0.36f), 1f to Color.Transparent)))
+                if (crystal) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.30f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.62f), 1f to Color.Black.copy(alpha = 0.90f))))
+                else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 0.72f to Night.copy(alpha = 0.65f), 1f to Night)))
+                if (!crystal) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Night.copy(alpha = 0.86f), 0.52f to Night.copy(alpha = 0.36f), 1f to Color.Transparent)))
 
                 Column(
-                    Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 14.dp).widthIn(max = 540.dp)
+                    Modifier.align(if (centered) Alignment.BottomCenter else Alignment.BottomStart)
+                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = if (centered) 34.dp else 14.dp).widthIn(max = 540.dp),
+                    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
                 ) {
                     // Logo-Bild, wenn Emby eins hat – sonst großer Titel
                     if (item.logoTag != null) {
@@ -88,7 +98,7 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                             model = client.imageUrl(item.id, item.logoTag, "Logo", 200),
                             contentDescription = item.name,
                             contentScale = ContentScale.Fit,
-                            alignment = Alignment.CenterStart,
+                            alignment = if (centered) Alignment.Center else Alignment.CenterStart,
                             modifier = Modifier.heightIn(max = 44.dp).fillMaxWidth(0.55f)
                         )
                     } else {
@@ -109,7 +119,7 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                         color = SunYellow
                     )
                     // Beschreibung nur bei genug Platz
-                    if (height >= 240.dp) item.overview?.let {
+                    if (height >= 240.dp && !centered) item.overview?.let {
                         Spacer(Modifier.height(2.dp))
                         Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -122,7 +132,7 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
                             onClick = { onOpen(item) },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                             modifier = Modifier.heightIn(min = 34.dp)
-                        ) { Text("ℹ Infos") }
+                        ) { Text(if (crystal) "Infos" else "ℹ Infos", color = if (crystal) Color.White else MaterialTheme.colorScheme.primary) }
                     }
                 }
             }
@@ -130,8 +140,8 @@ fun HeroBanner(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
         // Punkte unten rechts in dezenter Glas-Kapsel
         Row(
             Modifier
-                .align(Alignment.BottomEnd)
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .align(if (centered) Alignment.BottomCenter else Alignment.BottomEnd)
+                .padding(horizontal = 18.dp, vertical = if (centered) 8.dp else 14.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.48f))
                 .padding(horizontal = 10.dp, vertical = 6.dp),

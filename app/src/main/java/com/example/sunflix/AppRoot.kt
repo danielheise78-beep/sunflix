@@ -9,6 +9,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.sunflix.ui.tvFocus
+import com.example.sunflix.ui.crystalGlass
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -361,6 +363,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
     }
     val currentLibrary = (stacks.getValue(Tab.Home).lastOrNull() as? Screen.Folder)?.id?.takeIf { tab == Tab.Home }
 
+    val crystal = com.example.sunflix.ui.isCrystal
     if (sideRail && isTv) {
         val contentFocus = remember { FocusRequester() }
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -378,13 +381,26 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
             TvRail(
                 visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary,
                 onExitRail = { moveToContentTick++ },
+                contentFocus = contentFocus,
                 modifier = Modifier.align(Alignment.CenterStart)
             )
         }
     } else if (sideRail) Row(Modifier.fillMaxSize()) {
         SideRail(visibleTabs, activeTab, tabClick, libs, currentLibrary, openLibrary)
-        Box(Modifier.fillMaxHeight().width(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)))
+        if (!crystal) Box(Modifier.fillMaxHeight().width(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)))
         screens(Modifier.weight(1f).fillMaxHeight())
+    } else if (crystal) Column(Modifier.fillMaxSize()) {
+        // Schwebende Glas-Leiste: der Inhalt läuft darüber weich ins Schwarze aus
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            screens(Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(26.dp).background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.colorScheme.background))
+            ))
+        }
+        com.example.sunflix.ui.CrystalTabBar(
+            visibleTabs.map { t -> com.example.sunflix.ui.CrystalTab(com.example.sunflix.ui.glyphForTab(t.name), t.label, activeTab == t) { tabClick(t) } },
+            Modifier.navigationBarsPadding()
+        )
     } else Column(Modifier.fillMaxSize()) {
         screens(Modifier.weight(1f).fillMaxWidth())
         Box(Modifier.fillMaxWidth().height(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)))
@@ -455,8 +471,13 @@ private fun RailEntry(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    glyph: com.example.sunflix.ui.Glyph = com.example.sunflix.ui.Glyph.Folder,
     onClick: () -> Unit,
 ) {
+    if (com.example.sunflix.ui.isCrystal) {
+        com.example.sunflix.ui.CrystalRailEntry(glyph, label, selected, modifier, onClick)
+        return
+    }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
     val accent = MaterialTheme.colorScheme.primary
     Row(
@@ -487,24 +508,32 @@ private fun RailContent(
     tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
     activeFocus: FocusRequester? = null,
+    /** Ziel für „Rechts“ auf der Fernbedienung; die schwebende Leiste überlappt den Inhalt, die normale Suche fände nichts */
+    rightTarget: FocusRequester? = null,
     afterClick: () -> Unit = {},
 ) {
-    Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp, bottom = 10.dp))
+    val exit: Modifier = if (rightTarget != null) Modifier.focusProperties { right = rightTarget } else Modifier
+    val crystal = com.example.sunflix.ui.isCrystal
+    if (crystal) Text("Sunflix", fontSize = 24.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.Bold,
+        color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 10.dp))
+    else Text("☀ SUNFLIX", fontSize = 18.sp, color = SunYellow, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 10.dp, bottom = 10.dp))
     tabs.forEach { t ->
         val selected = t == current && currentLibrary == null
         RailEntry(
             t.icon, t.label, selected,
-            modifier = if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier
+            modifier = exit.then(if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier),
+            glyph = com.example.sunflix.ui.glyphForTab(t.name)
         ) { onClick(t); afterClick() }
     }
     if (libraries.isNotEmpty()) {
-        Text("MEDIATHEK", fontSize = 11.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(if (crystal) "Mediathek" else "MEDIATHEK", fontSize = 11.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp))
         libraries.forEach { lib ->
             val selected = lib.id == currentLibrary
             RailEntry(
                 libraryIcon(lib), lib.name, selected,
-                modifier = if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier
+                modifier = exit.then(if (selected && activeFocus != null) Modifier.focusRequester(activeFocus) else Modifier),
+                glyph = com.example.sunflix.ui.glyphForLibrary(lib)
             ) { onLibrary(lib); afterClick() }
         }
     }
@@ -517,7 +546,9 @@ private fun SideRail(
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxHeight().width(210.dp).background(NightSurface)
+        (if (com.example.sunflix.ui.isCrystal) Modifier.fillMaxHeight().padding(start = 12.dp, top = 12.dp, bottom = 12.dp).width(218.dp)
+            .crystalGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+        else Modifier.fillMaxHeight().width(210.dp).background(NightSurface))
             .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 14.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) { RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary) }
@@ -530,29 +561,41 @@ private fun TvRail(
     tabs: List<Tab>, current: Tab, onClick: (Tab) -> Unit,
     libraries: List<EmbyItem>, currentLibrary: String?, onLibrary: (EmbyItem) -> Unit,
     onExitRail: () -> Unit,
+    contentFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
     val activeFocus = remember { FocusRequester() }
-    val width by androidx.compose.animation.core.animateDpAsState(if (open) 244.dp else 16.dp, label = "rail")
+    val width by androidx.compose.animation.core.animateDpAsState(if (open) (if (com.example.sunflix.ui.isCrystal) 264.dp else 244.dp) else 16.dp, label = "rail")
     BackHandler(enabled = open) { onExitRail() }
+    val crystal = com.example.sunflix.ui.isCrystal
     Box(
-        modifier.fillMaxHeight().width(width)
+        (if (crystal) modifier.fillMaxHeight().width(width).padding(start = if (open) 14.dp else 0.dp, top = if (open) 14.dp else 0.dp, bottom = if (open) 14.dp else 0.dp)
+            .then(if (open) Modifier.crystalGlass(androidx.compose.foundation.shape.RoundedCornerShape(30.dp), strong = true) else Modifier)
+        else modifier.fillMaxHeight().width(width)
             .background(
                 if (open) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(NightSurface, NightSurface.copy(alpha = 0.96f)))
                 else androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(SunYellow.copy(alpha = 0.35f), androidx.compose.ui.graphics.Color.Transparent))
-            )
+            ))
             .clipToBounds()
             .onFocusChanged { open = it.hasFocus }
             .focusProperties { onEnter = { activeFocus.requestFocus() } }
     ) {
+        // Zugeklappt: kleiner Griff am Rand
+        if (crystal && !open) Box(
+            Modifier.align(Alignment.CenterStart).padding(start = 5.dp).width(4.dp).height(64.dp)
+                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape)
+        )
         Column(
-            Modifier.fillMaxHeight().width(244.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+            Modifier.fillMaxHeight().width(if (crystal) 250.dp else 244.dp)
+                // zugeklappt unsichtbar, aber weiter per Fernbedienung erreichbar
+                .then(if (crystal && !open) Modifier.graphicsLayer { alpha = 0f } else Modifier)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(vertical = 18.dp, horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Nach der Auswahl erst nach dem Rendern des neuen Reiters zurück in den Inhalt springen
-            RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary, activeFocus = activeFocus, afterClick = onExitRail)
+            RailContent(tabs, current, onClick, libraries, currentLibrary, onLibrary, activeFocus = activeFocus, rightTarget = contentFocus.takeIf { crystal }, afterClick = onExitRail)
         }
     }
 }

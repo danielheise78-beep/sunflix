@@ -14,6 +14,9 @@ import androidx.compose.ui.focus.focusRequester
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -135,13 +138,18 @@ fun PillButton(
     primary: Boolean = false,
     modifier: Modifier = Modifier,
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    /** Liniensymbol vor dem Text (nur Skin „Kristall“) */
+    glyph: Glyph? = null,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val crystal = isCrystal
+    val (leading, shownText) = if (crystal && glyph == null) crystalLabel(text) else glyph to text
+    val shape = if (crystal) CircleShape else RoundedCornerShape(10.dp)
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, label = "pill")
     val skin = com.example.sunflix.ui.theme.SkinState.current
     // „Modern“: dunkles Glas mit dünnem grauen Rand, Fokus = blauer Rahmen; sonst edles Satin-Glas
     val bg = when {
+        crystal -> if (focused || primary) Color.White else Color.White.copy(alpha = 0.14f)
         skin.glass && focused -> if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f)
         focused -> Color.White
         primary -> MaterialTheme.colorScheme.primary
@@ -149,12 +157,14 @@ fun PillButton(
         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
     }
     val fg = when {
+        crystal -> if (focused || primary) Color(0xFF0B0B0D) else Color.White
         skin.glass -> Color.White
         focused -> Color(0xFF101013)
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> Color.White.copy(alpha = 0.94f)
     }
     val borderColor = when {
+        crystal -> if (focused) Color.White else Color.White.copy(alpha = 0.10f)
         skin.glass && focused -> skin.focus ?: Color.White
         focused -> skin.focus ?: Color.White
         primary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
@@ -174,19 +184,30 @@ fun PillButton(
             .padding(horizontal = 15.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (primary || focused || skin.glass) FontWeight.Bold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1
-        )
+        val label = @Composable {
+            Text(
+                shownText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (crystal) FontWeight.SemiBold else if (primary || focused || skin.glass) FontWeight.Bold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1
+            )
+        }
+        if (leading != null && crystal) Row(verticalAlignment = Alignment.CenterVertically) {
+            GlyphIcon(leading, fg, 18.dp)
+            Spacer(Modifier.width(8.dp))
+            label()
+        } else label()
     }
 }
 
 /** Kleiner runder Zurück-Knopf über dem Bild. */
 @Composable
 fun BackOverlay(onBack: () -> Unit) {
+    if (isCrystal) {
+        GlassIconButton(Glyph.Back, "Zurück", onBack, Modifier.statusBarsPadding().padding(14.dp))
+        return
+    }
     Box(
         Modifier.statusBarsPadding().padding(12.dp).size(36.dp).clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.55f))
