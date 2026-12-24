@@ -101,7 +101,7 @@ private fun DetailContent(
     val src by rememberLoad(item.id, isVideo) { if (isVideo) client.mediaSource(item.id) else null }
     var audioPref by remember(item.id, item.seriesId) { mutableStateOf(settings.audioPrefFor(item.id, item.seriesId)) }
     var chaptersOpen by remember { mutableStateOf(false) }
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column(Modifier.verticalScroll(rememberReturnScrollState())) {
         DetailHero(client, item) {
             if (item.type == "Episode" && item.seriesName != null) Text(item.seriesName!!, style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -459,8 +459,9 @@ private fun SubtitleTranslateRow(client: EmbyClient, item: EmbyItem) {
 /** Rundes Personenfoto mit Name und Rolle. */
 @Composable
 fun PersonChip(client: EmbyClient, person: com.example.sunflix.data.Person, onClick: () -> Unit) {
+    val back = rememberReturnFocus("person", person.id)
     Column(
-        Modifier.width(84.dp).tvFocus().clickable(onClick = onClick),
+        Modifier.width(84.dp).tvFocus().then(back.modifier).clickable { back.mark(); onClick() },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(

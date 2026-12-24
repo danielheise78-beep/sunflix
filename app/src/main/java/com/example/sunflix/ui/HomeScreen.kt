@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,7 +74,7 @@ fun HomeScreen(
             androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
                 (if (tv) pinRows else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current)
         ) {
-        Column(Modifier.focusRequester(homeFocus).verticalScroll(rememberScrollState())) {
+        Column(Modifier.focusRequester(homeFocus).verticalScroll(rememberReturnScrollState())) {
             when (val libs = libraries) {
                 is Load.Loading, is Load.Err -> {
                     // Solange die Bibliotheken laden: Standard-Reihenfolge
@@ -228,7 +227,8 @@ private fun LibraryTabs(all: List<EmbyItem>, onOpen: (EmbyItem) -> Unit) {
                 lib.collectionType == "livetv" -> "📡"
                 else -> "📁"
             }
-            PillButton("$icon  ${lib.name}", { onOpen(lib) })
+            val back = rememberReturnFocus("reiter", lib.id)
+            PillButton("$icon  ${lib.name}", { back.mark(); onOpen(lib) }, modifier = back.modifier)
         }
     }
 }

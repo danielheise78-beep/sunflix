@@ -40,8 +40,8 @@ import com.example.sunflix.ui.theme.SunYellow
 /** „Woher kenne ich den?“ – Person mit allen Titeln aus der eigenen Sammlung. */
 @Composable
 fun PersonScreen(client: EmbyClient, personId: String, name: String, onOpen: (EmbyItem) -> Unit, onBack: () -> Unit) {
-    var sort by remember(personId) { mutableStateOf(SortOption.Year) }
-    var descending by remember(personId) { mutableStateOf(true) }
+    var sort by androidx.compose.runtime.saveable.rememberSaveable(personId) { mutableStateOf(SortOption.Year) }
+    var descending by androidx.compose.runtime.saveable.rememberSaveable(personId) { mutableStateOf(true) }
     val person by rememberLoad(personId) { client.person(personId) }
     val titles by rememberLoad(personId, sort, descending) { client.personItems(personId, sort, descending) }
     var bioOpen by remember { mutableStateOf(false) }

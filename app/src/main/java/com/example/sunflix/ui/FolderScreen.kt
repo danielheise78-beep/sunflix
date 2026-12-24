@@ -405,6 +405,7 @@ private fun letterOf(name: String): String {
 /** Edle Kino-Listenzeile mit Cover, Fortschritt, Gesehen-Status, Metadaten und Kurzbeschreibung. */
 @Composable
 private fun ListRow(item: EmbyItem, client: EmbyClient, onClick: () -> Unit) {
+    val back = rememberReturnFocus("zeile", item.id)
     Row(
         Modifier
             .fillMaxWidth()
@@ -412,7 +413,8 @@ private fun ListRow(item: EmbyItem, client: EmbyClient, onClick: () -> Unit) {
             .background(NightSurface.copy(alpha = 0.68f))
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
             .tvFocus(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .then(back.modifier)
+            .clickable { back.mark(); onClick() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

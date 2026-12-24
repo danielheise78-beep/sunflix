@@ -237,13 +237,29 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
     val sideRail = isTv || config.screenWidthDp >= 840
 
+    // Jede Seite im Rückwärts-Stapel behält Scroll-Position und Inhalt, bis sie mit „Zurück“ verlassen wird
+    val savedStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val memories = remember(client) { HashMap<String, com.example.sunflix.ui.ScreenMemory>() }
+    androidx.compose.runtime.LaunchedEffect(client) {
+        var before = emptySet<String>()
+        androidx.compose.runtime.snapshotFlow {
+            stacks.flatMap { (t, s) -> s.mapIndexed { i, screen -> screenKey(t, i + 1, screen) } }.toSet()
+        }.collect { now ->
+            (before - now).forEach { savedStates.removeState(it); memories.remove(it) }
+            before = now
+        }
+    }
+
     val screens: @Composable (Modifier) -> Unit = { mod -> Box(mod) {
         // Fließende Übergänge zwischen den Bildschirmen
         androidx.compose.animation.AnimatedContent(
             targetState = Triple(activeTab, stack.size, stack.last()),
             transitionSpec = { screenTransition(initialState.first == targetState.first, targetState.second >= initialState.second) },
             label = "screen",
-        ) { (tabNow, _, screen) ->
+        ) { (tabNow, depth, screen) ->
+            val pageKey = screenKey(tabNow, depth, screen)
+            val memory = remember { memories.getOrPut(pageKey) { com.example.sunflix.ui.ScreenMemory() }.enter() }
+            savedStates.SaveableStateProvider(pageKey) { androidx.compose.runtime.CompositionLocalProvider(com.example.sunflix.ui.LocalScreenMemory provides memory) {
             when (screen) {
                 Screen.Root -> when (tabNow) {
                     Tab.Home -> HomeScreen(
@@ -322,6 +338,7 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     com.example.sunflix.ui.DiscoverTarget.Wishlist -> com.example.sunflix.ui.WishlistScreen(client, onBack = pop)
                 }
             }
+            } }
         }
     } }
 
@@ -409,6 +426,9 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         }
     }
 }
+
+/** Eindeutiger Schlüssel einer Seite: Reiter + Tiefe im Stapel + Inhalt */
+private fun screenKey(tab: Tab, depth: Int, screen: Screen) = "${tab.name}/$depth/$screen"
 
 /** Übergang: vorwärts gleitet die neue Seite herein und wächst leicht („fliegt“), zurück umgekehrt. */
 private fun screenTransition(sameTab: Boolean, forward: Boolean): androidx.compose.animation.ContentTransform {

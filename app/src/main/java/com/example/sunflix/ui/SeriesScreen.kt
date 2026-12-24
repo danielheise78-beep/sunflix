@@ -146,7 +146,7 @@ fun SeriesScreen(
 private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<EmbyItem>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var fav by remember(s.id) { mutableStateOf(s.favorite) }
+    var fav by remember(s.id, s.favorite) { mutableStateOf(s.favorite) }
     var expanded by remember { mutableStateOf(false) }
 
     DetailHero(client, s) {
@@ -236,6 +236,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
     val context = LocalContext.current
     val tv = isTvDevice()
     val wide = isWideLayout()
+    val back = rememberReturnFocus("folge", ep.id)
     Row(
         Modifier
             .fillMaxWidth()
@@ -249,7 +250,8 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
                 RoundedCornerShape(12.dp)
             )
             .tvFocus(RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpen)
+            .then(back.modifier)
+            .clickable { back.mark(); onOpen() }
             .padding(8.dp),
         verticalAlignment = Alignment.Top
     ) {

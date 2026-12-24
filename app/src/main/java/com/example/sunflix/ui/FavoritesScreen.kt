@@ -29,7 +29,7 @@ import com.example.sunflix.data.SortOption
 fun FavoritesScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onPerson: (Person) -> Unit, onBack: (() -> Unit)? = null) {
     val refresh = rememberResumeCounter()
     var filter by rememberSaveable { mutableStateOf("all") }
-    var sort by remember { mutableStateOf(SortOption.DateAdded) }
+    var sort by rememberSaveable { mutableStateOf(SortOption.DateAdded) }
     var descending by rememberSaveable { mutableStateOf(true) }
 
     val items by rememberCachedLoad(client, refresh, sort, descending, cached = {

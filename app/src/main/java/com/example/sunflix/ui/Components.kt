@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.currentCompositeKeyHash
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,7 +120,15 @@ fun pinnedBringIntoView(leadingPx: Float) = object : androidx.compose.foundation
 @Composable
 fun TvInitialFocus(requester: androidx.compose.ui.focus.FocusRequester, key: Any?) {
     if (!isTvDevice()) return
+    // Zurück von einem Titel: der Fokus gehört auf das zuletzt gewählte Cover, nicht an den Anfang
+    val memory = LocalScreenMemory.current
+    val returning = remember { memory?.pending != null }
     androidx.compose.runtime.LaunchedEffect(key) {
+        if (returning) {
+            kotlinx.coroutines.delay(1_500)
+            if (memory?.pending == null) return@LaunchedEffect
+            memory.pending = null
+        }
         kotlinx.coroutines.delay(250)
         runCatching { requester.requestFocus() }
     }
@@ -148,35 +157,50 @@ val <T> Load<T>.valueOrNull: T?
     get() = if (this is Load.Ok) value else null
 
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> =
-    produceState<Load<T>>(Load.Loading, *keys) {
-        value = try {
-            Load.Ok(block())
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> {
+    val memory = LocalScreenMemory.current
+    val slot = listOf(currentCompositeKeyHash, *keys)
+    val known = rememberKnown<T>(memory, slot)
+    return produceState(known ?: Load.Loading, *keys) {
+        try {
+            value = Load.Ok(block()).also { memory?.loads?.put(slot, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Load.Err(e.message ?: e.javaClass.simpleName)
+            // Beim Zurückkehren lieber den bekannten Stand behalten als einen Fehler zeigen
+            if (known == null || value !== known) value = Load.Err(e.message ?: e.javaClass.simpleName)
         }
     }
+}
+
+/** Stand vom letzten Besuch dieser Seite (nur beim ersten Aufbau gelesen). */
+@Suppress("UNCHECKED_CAST")
+@Composable
+private fun <T> rememberKnown(memory: ScreenMemory?, slot: List<Any?>): Load<T>? =
+    remember { memory?.loads?.get(slot) as Load<T>? }
 
 /**
  * Zeigt sofort den zuletzt gespeicherten Stand (falls vorhanden) und lädt im Hintergrund frisch.
  */
 @Composable
-fun <T> rememberCachedLoad(vararg keys: Any?, cached: suspend () -> T, block: suspend () -> T): State<Load<T>> =
-    produceState<Load<T>>(Load.Loading, *keys) {
-        var have = false
-        runCatching { cached() }.getOrNull()?.let { v ->
+fun <T> rememberCachedLoad(vararg keys: Any?, cached: suspend () -> T, block: suspend () -> T): State<Load<T>> {
+    val memory = LocalScreenMemory.current
+    val slot = listOf(currentCompositeKeyHash, *keys)
+    val known = rememberKnown<T>(memory, slot)
+    return produceState(known ?: Load.Loading, *keys) {
+        var have = known != null && value === known
+        if (!have) runCatching { cached() }.getOrNull()?.let { v ->
             if (!(v is Collection<*> && v.isEmpty())) { value = Load.Ok(v); have = true }
         }
         try {
-            value = Load.Ok(block())
+            value = Load.Ok(block()).also { memory?.loads?.put(slot, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!have) value = Load.Err(e.message ?: e.javaClass.simpleName)
         }
     }
+}
 
 @Composable
 fun <T> LoadView(state: Load<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
@@ -319,6 +343,8 @@ fun PosterCard(
     subtitle: String? = item.subtitle,
 ) {
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+    val back = rememberReturnFocus("cover$currentCompositeKeyHash", item.id)
+    val open = { back.mark(); onClick() }
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val skinFocus = com.example.sunflix.ui.theme.SkinState.current.focus
@@ -348,10 +374,11 @@ fun PosterCard(
                     else -> false
                 }
             }
-            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            .then(back.modifier)
+            .combinedClickable(onClick = open, onLongClick = { menu = true })
     ) {
         // Schnellmenü per langem Druck
-        QuickMenu(item, client, expanded = menu, onDismiss = { menu = false }, onOpen = onClick)
+        QuickMenu(item, client, expanded = menu, onDismiss = { menu = false }, onOpen = open)
         Box(
             Modifier
                 .fillMaxWidth()
