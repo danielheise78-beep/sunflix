@@ -146,7 +146,8 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
 
     BackHandler { if (osd.panel != null) osd.back() else onClose() }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Nach dem Schließen einer Einblendung (Textfeld!) gehören die Tasten wieder dem Player
+    LaunchedEffect(com.example.sunflix.ui.PlayerSheet.open == null) { if (com.example.sunflix.ui.PlayerSheet.open == null) focus.requestFocus() }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -168,6 +169,21 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
                         Key.DirectionDown -> menu.move(1)
                         Key.Enter, Key.NumPadEnter -> menu.select()
                         Key.Escape, Key.Backspace, Key.T -> menu.hide()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                val sheet = com.example.sunflix.ui.PlayerSheet
+                if (sheet.open != null) {
+                    when (e.key) {
+                        Key.Escape -> sheet.back()
+                        else -> if (sheet.typing) return@onPreviewKeyEvent false else when (e.key) {
+                            Key.DirectionUp -> sheet.key(com.example.sunflix.ui.OsdKey.Up)
+                            Key.DirectionDown -> sheet.key(com.example.sunflix.ui.OsdKey.Down)
+                            Key.DirectionLeft -> sheet.key(com.example.sunflix.ui.OsdKey.Left)
+                            Key.DirectionRight -> sheet.key(com.example.sunflix.ui.OsdKey.Right)
+                            Key.Enter, Key.NumPadEnter -> sheet.key(com.example.sunflix.ui.OsdKey.Ok)
+                            Key.Backspace -> sheet.back()
+                        }
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -277,7 +293,7 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
         var xrayClosed by remember { mutableStateOf(false) }
         val paused = !ui.playing && !ui.buffering && ui.error == null && ui.timeMs > 0
         if (!paused) xrayClosed = false
-        if (req.itemId != null && !req.disc && paused && !xrayClosed && osd.panel == null && !com.example.sunflix.data.SleepTimer.prompt) {
+        if (req.itemId != null && !req.disc && paused && !xrayClosed && osd.panel == null && com.example.sunflix.ui.PlayerSheet.open == null && !com.example.sunflix.data.SleepTimer.prompt) {
             Box(Modifier.align(Alignment.CenterEnd).padding(top = 90.dp, bottom = 170.dp)) {
                 com.example.sunflix.ui.XRayPanel(req.itemId, ui.timeMs, onClose = { xrayClosed = true }, onSeek = { ms ->
                     player.controls().setTime(ms); xrayClosed = true; player.controls().play()
@@ -298,7 +314,10 @@ fun PlayerOverlay(req: PlayRequest, onClose: () -> Unit) {
             onPause = { player.controls().setPause(true) },
             onContinue = { player.controls().play() },
             onExit = onClose,
-            modifier = Modifier.align(Alignment.Center)
+            modifier = Modifier.align(Alignment.Center),
+            itemId = req.itemId.takeIf { !req.disc },
+            position = { ui.timeMs },
+            playing = { ui.playing },
         )
     }
 }

@@ -16,6 +16,7 @@ import com.example.sunflix.ui.OsdKey
 import com.example.sunflix.ui.OsdState
 import com.example.sunflix.ui.PlayerMenu
 import com.example.sunflix.ui.PlayerOk
+import com.example.sunflix.ui.PlayerSheet
 
 /** Merkt sich, ob die Fernbedienung gerade im X-Ray-Panel unterwegs ist. */
 internal class XRayFocus {
@@ -39,6 +40,36 @@ internal fun osdKey(code: Int): OsdKey? = when (code) {
     KeyEvent.KEYCODE_DPAD_DOWN -> OsdKey.Down
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> OsdKey.Ok
     else -> null
+}
+
+/** Tasten für alles, was über der Steuerung liegt: Schnellmenü, „Schaust du noch?“, Kinderfragen, Schauplätze. */
+internal class OverlayKeys {
+    private var pressed = 0
+
+    /** true = verarbeitet */
+    fun handle(event: KeyEvent): Boolean {
+        val prompt = com.example.sunflix.data.SleepTimer.prompt
+        val code = event.keyCode
+        // Loslassen einer hier verarbeiteten Taste nicht weitergeben
+        if (event.action == KeyEvent.ACTION_UP && code == pressed) { pressed = 0; return true }
+        if (event.action != KeyEvent.ACTION_DOWN || (!prompt && !PlayerMenu.open && PlayerSheet.open == null)) return false
+        val key = osdKey(code)
+        val back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE
+        if (key == null && !back) return false
+        val sheet = !prompt && !PlayerMenu.open
+        if (sheet && !back && PlayerSheet.typing) return false     // Tasten gehören dem Textfeld
+        pressed = code
+        val first = event.repeatCount == 0
+        when {
+            prompt -> if (first && key == OsdKey.Ok) PlayerMenu.keepWatching() else if (first && back) PlayerMenu.stopWatching()
+            sheet -> if (back) { if (first) PlayerSheet.back() } else if (first || key != OsdKey.Ok) PlayerSheet.key(key!!)
+            key == OsdKey.Up -> PlayerMenu.move(-1)
+            key == OsdKey.Down -> PlayerMenu.move(1)
+            first && key == OsdKey.Ok -> PlayerMenu.select()
+            first && back -> PlayerMenu.hide()
+        }
+        return true
+    }
 }
 
 /** Medientasten der Fernbedienung – gelten immer, egal was eingeblendet ist. */

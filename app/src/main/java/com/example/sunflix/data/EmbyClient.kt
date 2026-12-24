@@ -693,6 +693,11 @@ class EmbyClient(
     suspend fun item(id: String): EmbyItem =
         EmbyItem.from(JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=$FIELDS")))
 
+    /** Kennungen bei IMDb, TMDB …  */
+    suspend fun providerIds(id: String): Map<String, String> =
+        JSONObject(call("GET", "/Users/$userId/Items/$id?Fields=ProviderIds")).optJSONObject("ProviderIds")
+            ?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
+
     // ---- URLs für Bilder und Wiedergabe ----
 
     fun imageUrl(itemId: String, tag: String?, type: String = "Primary", maxHeight: Int = 450): String =

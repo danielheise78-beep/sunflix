@@ -77,6 +77,10 @@ fun PlayerMenuHost(
     onContinue: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Laufender Titel – nur damit gibt es Kinderfragen und Schauplätze */
+    itemId: String? = null,
+    position: () -> Long = { 0L },
+    playing: () -> Boolean = { false },
 ) {
     val night by rememberUpdatedState(onToggleNight)
     val pause by rememberUpdatedState(onPause)
@@ -122,6 +126,7 @@ fun PlayerMenuHost(
             SleepTimer.MINUTES.forEachIndexed { i, m -> MenuRow(i + 2, "$m Minuten") }
             MenuRow(PlayerMenu.rowCount - 1, (if (SleepTimer.atEnd) "✓ " else "") + "Am Ende dieses Titels")
         }
+        if (itemId != null) PlayerSheetHost(itemId, position, playing, onPause, onContinue)
     }
 }
 

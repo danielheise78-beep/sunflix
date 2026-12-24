@@ -27,6 +27,34 @@ object Platform {
         bmp?.let { it.asImageBitmap() }
     }.getOrNull()
 
+    private var voice: android.speech.tts.TextToSpeech? = null
+    private var toSay: String? = null
+
+    /** Text mit deutscher Stimme vorlesen. */
+    fun speak(context: android.content.Context, text: String) {
+        val ready = voice
+        if (ready != null && toSay == null) { ready.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "sunflix"); return }
+        toSay = text
+        if (ready != null) return                           // startet noch, sagt dann den neuesten Text
+        voice = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+            val v = voice
+            val say = toSay
+            toSay = null
+            if (status != android.speech.tts.TextToSpeech.SUCCESS || v == null) { voice = null; return@TextToSpeech }
+            v.language = java.util.Locale.GERMANY
+            runCatching {
+                v.voices?.filter { it.locale.language == "de" && !it.features.contains("notInstalled") }?.maxByOrNull { it.quality }?.let { v.voice = it }
+            }
+            v.setSpeechRate(0.95f)
+            if (!say.isNullOrEmpty()) v.speak(say, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "sunflix")
+        }
+    }
+
+    fun stopSpeaking() {
+        if (toSay != null) toSay = ""                       // Stimme startet noch → dann nichts mehr sagen
+        else runCatching { voice?.stop() }
+    }
+
     private var theme: android.media.MediaPlayer? = null
     private var fade: android.animation.ValueAnimator? = null
 

@@ -328,7 +328,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 ComposeView(this).apply {
                     setContent {
                         SunflixTheme {
-                            xrayAt?.takeIf { !osd.visible }?.let { pos -> com.example.sunflix.ui.PauseInfo(itemId, pos, exo.duration.coerceAtLeast(0)) }
+                            xrayAt?.takeIf { !osd.visible && com.example.sunflix.ui.PlayerSheet.open == null }?.let { pos -> com.example.sunflix.ui.PauseInfo(itemId, pos, exo.duration.coerceAtLeast(0)) }
                         }
                     }
                 },
@@ -405,6 +405,9 @@ class VideoPlayerActivity : ComponentActivity() {
                             onPause = { exo.pause() },
                             onContinue = { exo.play() },
                             onExit = { finish() },
+                            itemId = itemId,
+                            position = { exo.currentPosition },
+                            playing = { exo.playWhenReady && exo.playbackState != Player.STATE_ENDED },
                         )
                     }
                 }
@@ -491,7 +494,7 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     /** X-Ray erscheint beim Pausieren, sobald die Steuerung ausgeblendet ist. */
-    private fun xrayOpen() = xrayAt != null && !osd.visible && !com.example.sunflix.data.SleepTimer.prompt
+    private fun xrayOpen() = xrayAt != null && !osd.visible && com.example.sunflix.ui.PlayerSheet.open == null && !com.example.sunflix.data.SleepTimer.prompt
 
     private var backConsumed = false
 
@@ -504,39 +507,13 @@ class VideoPlayerActivity : ComponentActivity() {
         else -> false
     }
 
-    private var menuKeyDown = 0
-
-    /** Tasten für Schnellmenü und „Schaust du noch?“; true = verarbeitet. */
-    private fun menuKey(event: android.view.KeyEvent): Boolean {
-        val menu = com.example.sunflix.ui.PlayerMenu
-        val prompt = com.example.sunflix.data.SleepTimer.prompt
-        val k = event.keyCode
-        // Loslassen einer hier verarbeiteten Taste nicht weitergeben
-        if (event.action == android.view.KeyEvent.ACTION_UP && k == menuKeyDown) { menuKeyDown = 0; return true }
-        if (event.action != android.view.KeyEvent.ACTION_DOWN || (!prompt && !menu.open)) return false
-        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
-            k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-        val back = k == android.view.KeyEvent.KEYCODE_BACK || k == android.view.KeyEvent.KEYCODE_ESCAPE
-        val up = k == android.view.KeyEvent.KEYCODE_DPAD_UP
-        val down = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN
-        val side = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-        if (!ok && !back && !up && !down && !side) return false
-        menuKeyDown = k
-        val first = event.repeatCount == 0
-        when {
-            prompt -> if (first && ok) menu.keepWatching() else if (first && back) menu.stopWatching()
-            up -> menu.move(-1)
-            down -> menu.move(1)
-            first && ok -> menu.select()
-            first && back -> menu.hide()
-        }
-        return true
-    }
+    private val overlayKeys = OverlayKeys()
 
     @OptIn(UnstableApi::class)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        // Schnellmenü und „Schaust du noch?“ haben Vorrang vor allen anderen Tasten
-        if (menuKey(event)) return true
+        // Schnellmenü, „Schaust du noch?“, Kinderfragen und Karte haben Vorrang vor allen anderen Tasten
+        if (overlayKeys.handle(event)) return true
+        if (com.example.sunflix.ui.PlayerSheet.open != null) return super.dispatchKeyEvent(event)
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK || event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == android.view.KeyEvent.ACTION_UP) backConsumed = false; return true }

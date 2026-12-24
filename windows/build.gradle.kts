@@ -40,6 +40,7 @@ val syncShared by tasks.registering(Sync::class) {
 }
 val syncRes by tasks.registering(Sync::class) {
     from(rootDir.resolve("../app/src/main/res/raw/sunflix_intro.wav"))
+    from(rootDir.resolve("../app/src/main/resources"))
     into(layout.buildDirectory.dir("generated/sharedRes"))
 }
 

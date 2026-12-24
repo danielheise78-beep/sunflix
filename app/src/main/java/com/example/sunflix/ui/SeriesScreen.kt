@@ -149,6 +149,7 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
     var fav by remember(s.id, s.favorite) { mutableStateOf(s.favorite) }
     var expanded by remember { mutableStateOf(false) }
     var more by rememberSaveable(s.id) { mutableStateOf(false) }
+    var mapOpen by remember { mutableStateOf(false) }
 
     DetailHero(client, s) {
         HeroTitle(client, s)
@@ -189,10 +190,12 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
             }
             MoreButton(more) { more = !more }
         }
+        if (mapOpen) FilmMapDialog(client, s.id, s.name) { mapOpen = false }
         MorePanel(more) {
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })
+            PillButton("🌍 Schauplätze", { mapOpen = true })
             DeleteButton(client, s, episodes = all.size, onDeleted = onDeleted)
         }
         next?.let {

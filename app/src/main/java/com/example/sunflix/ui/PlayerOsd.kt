@@ -118,6 +118,7 @@ enum class OsdButton(val glyph: Glyph, val label: String) {
     Audio(Glyph.Audio, "Tonspur"),
     ChapterList(Glyph.Chapters, "Kapitel"),
     Speed(Glyph.Speed, "Tempo"),
+    Ask(Glyph.Ask, "Kinderfrage"),
     More(Glyph.Gear, "Einstellungen"),
 }
 
@@ -151,6 +152,9 @@ class OsdState(val player: OsdPlayer) {
     internal var source by mutableStateOf<MediaSourceInfo?>(null)
     internal var versions: List<MediaSourceInfo> = emptyList()
     internal var title = ""
+    /** 🙋 Kinderfragen: nur mit KI-Zugang */
+    internal var canAsk by mutableStateOf(false)
+    internal var hasPlaces = false
     internal var onVersionChosen: ((MediaSourceInfo) -> Unit)? = null
 
     /** Finger/Maus hält die Zeitleiste – erst beim Loslassen springen */
@@ -171,6 +175,7 @@ class OsdState(val player: OsdPlayer) {
                 OsdButton.Previous -> previous != null
                 OsdButton.Next -> next != null
                 OsdButton.ChapterList -> chapters.size > 1
+                OsdButton.Ask -> canAsk
                 else -> true
             }
         }
@@ -261,12 +266,14 @@ class OsdState(val player: OsdPlayer) {
             OsdButton.Speed -> open(OsdPanel("Tempo") {
                 SPEEDS.map { s -> OsdOption(speedLabel(s), selected = kotlin.math.abs(player.speed() - s) < 0.01f) { player.setSpeed(s) } }
             })
+            OsdButton.Ask -> { hide(); PlayerSheet.show(PlayerSheet.Kind.Ask) }
             OsdButton.More -> open(OsdPanel("Einstellungen") {
                 (if (versions.size > 1) listOf(OsdOption("Version", source?.versionLabel(title)) { open(versionPanel()) }) else emptyList()) +
                 player.extraOptions(::open) + listOf(
+                    OsdOption("Schauplätze auf der Karte") { hide(); PlayerSheet.show(PlayerSheet.Kind.Places) }.takeIf { hasPlaces },
                     OsdOption("Nachtmodus & Einschlaf-Timer") { hide(); PlayerMenu.show() },
                     OsdOption("Wiedergabe-Informationen", if (PlayerStats.visible) "an" else "aus") { PlayerStats.visible = !PlayerStats.visible },
-                )
+                ).filterNotNull()
             })
         }
     }
@@ -363,6 +370,7 @@ fun PlayerOsd(
         state.onPlayItem = { play(it) }
         state.language = Settings(context).audioLanguage
         state.previous = null; state.next = null; state.chapters = emptyList(); state.source = null; state.versions = emptyList(); state.preview = null
+        state.canAsk = false; state.hasPlaces = false
         if (itemId == null || client == null) return@LaunchedEffect
         state.onAudioChosen = { t ->
             // Bei Folgen gilt die Wahl für die ganze Serie
@@ -381,6 +389,11 @@ fun PlayerOsd(
         val loaded = base.withVersion(chosen)
         item = loaded
         state.title = loaded.name
+        // Discs haben eigene Menüs, dort gibt es diese Einblendungen nicht
+        if (!loaded.isIso && !loaded.isDiscFolder) {
+            state.hasPlaces = true
+            state.canAsk = com.example.sunflix.data.AiClient.from(Settings(context)).configured
+        }
         if (!loaded.isIso && !loaded.isDiscFolder) state.source = chosen
         // Heruntergeladen: Es gibt nur diese eine Datei
         if (!offline && (loaded.type == "Movie" || loaded.type == "Episode")) state.versions = all
@@ -448,6 +461,7 @@ fun PlayerOsd(
         )
         AnimatedVisibility(state.visible, enter = fadeIn(), exit = fadeOut()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
+                val full = maxWidth
                 val big = maxWidth >= centerFrom
                 val narrow = maxWidth < 620.dp
                 val side = if (big) 40.dp else if (narrow) 14.dp else 24.dp
@@ -499,6 +513,8 @@ fun PlayerOsd(
                     val all = state.buttons
                     val transport = all.filter { it <= OsdButton.Next }
                     val optionsRow = all.filter { it > OsdButton.Next }
+                    // Sechs Knöpfe passen am Fernseher nur etwas kleiner neben die Wiedergabe-Knöpfe
+                    val tight = optionsRow.size > 5 && full < 1180.dp
                     if (narrow) {
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                             transport.forEach { OsdButtonView(state, it, playing, 46.dp) }
@@ -512,8 +528,8 @@ fun PlayerOsd(
                         Row(Modifier.align(if (big) Alignment.Center else Alignment.CenterStart), Arrangement.spacedBy(if (big) 14.dp else 8.dp), Alignment.CenterVertically) {
                             transport.forEach { OsdButtonView(state, it, playing, if (big) 50.dp else 44.dp) }
                         }
-                        Row(Modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(if (big) 10.dp else 6.dp), Alignment.CenterVertically) {
-                            optionsRow.forEach { OsdButtonView(state, it, playing, if (big) 46.dp else 42.dp) }
+                        Row(Modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(if (big && !tight) 10.dp else 6.dp), Alignment.CenterVertically) {
+                            optionsRow.forEach { OsdButtonView(state, it, playing, if (tight) 40.dp else if (big) 46.dp else 42.dp) }
                             trailing()
                         }
                     }

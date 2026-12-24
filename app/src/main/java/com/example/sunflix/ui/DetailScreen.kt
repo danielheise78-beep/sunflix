@@ -112,6 +112,7 @@ private fun DetailContent(
     }
     var audioPref by remember(item.id, item.seriesId) { mutableStateOf(settings.audioPrefFor(item.id, item.seriesId)) }
     var chaptersOpen by remember { mutableStateOf(false) }
+    var mapOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var more by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberReturnScrollState())) {
@@ -160,6 +161,7 @@ private fun DetailContent(
                 if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))
                     PillButton("🎬 Szene", { onSceneSearch(item) })
+                if (isVideo) PillButton("🌍 Schauplätze", { mapOpen = true })
                 if (onSimilar != null) PillButton("✨ Ähnliches", { onSimilar(item) })
                 // Unter Windows ist der Player ohnehin VLC
                 if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop)
@@ -173,6 +175,7 @@ private fun DetailContent(
                 }
                 DeleteButton(client, item, onDeleted = onDeleted)
             }
+            if (mapOpen) FilmMapDialog(client, item.id, item.seriesName ?: item.name) { mapOpen = false }
             if (chaptersOpen) ChaptersDialog(client, item, onPlayFrom = { ms ->
                 chaptersOpen = false
                 Playback.play(context, client, item, ms)

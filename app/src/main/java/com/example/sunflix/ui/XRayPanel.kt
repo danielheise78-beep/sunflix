@@ -93,6 +93,7 @@ fun XRayPanel(itemId: String, positionMs: Long, onClose: () -> Unit, onSeek: ((L
                     }
                     if (chaptersOpen) ChapterList(client, item, positionMs, onSeek)
                 }
+                androidx.compose.material3.TextButton(onClick = { PlayerSheet.show(PlayerSheet.Kind.Places) }) { Text("🌍 Schauplätze", color = SunYellow) }
                 Spacer(Modifier.height(10.dp))
             }
             // Gesichtserkennung im Standbild

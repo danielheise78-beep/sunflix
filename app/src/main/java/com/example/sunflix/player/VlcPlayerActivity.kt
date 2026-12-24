@@ -361,7 +361,7 @@ class VlcPlayerActivity : ComponentActivity() {
     private fun inDiscMenu() = discMode && ui.lengthMs < 10 * 60 * 1000L
 
     private fun xrayOpen() = intent.getStringExtra(EXTRA_ITEM) != null && !discMode && paused() && !xrayHidden &&
-        !osd.visible && !com.example.sunflix.data.SleepTimer.prompt
+        !osd.visible && com.example.sunflix.ui.PlayerSheet.open == null && !com.example.sunflix.data.SleepTimer.prompt
 
     /** Verbindet die gemeinsame Steuerung mit libVLC. */
     private val osdPlayer: com.example.sunflix.ui.OsdPlayer = object : com.example.sunflix.ui.OsdPlayer {
@@ -414,39 +414,13 @@ class VlcPlayerActivity : ComponentActivity() {
         }
     }
 
-    private var menuKeyDown = 0
-
-    /** Tasten für Schnellmenü und „Schaust du noch?“; true = verarbeitet. */
-    private fun menuKey(event: android.view.KeyEvent): Boolean {
-        val menu = com.example.sunflix.ui.PlayerMenu
-        val prompt = com.example.sunflix.data.SleepTimer.prompt
-        val k = event.keyCode
-        // Loslassen einer hier verarbeiteten Taste nicht weitergeben
-        if (event.action == android.view.KeyEvent.ACTION_UP && k == menuKeyDown) { menuKeyDown = 0; return true }
-        if (event.action != android.view.KeyEvent.ACTION_DOWN || (!prompt && !menu.open)) return false
-        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
-            k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-        val back = k == android.view.KeyEvent.KEYCODE_BACK || k == android.view.KeyEvent.KEYCODE_ESCAPE
-        val up = k == android.view.KeyEvent.KEYCODE_DPAD_UP
-        val down = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN
-        val side = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-        if (!ok && !back && !up && !down && !side) return false
-        menuKeyDown = k
-        val first = event.repeatCount == 0
-        when {
-            prompt -> if (first && ok) menu.keepWatching() else if (first && back) menu.stopWatching()
-            up -> menu.move(-1)
-            down -> menu.move(1)
-            first && ok -> menu.select()
-            first && back -> menu.hide()
-        }
-        return true
-    }
+    private val overlayKeys = OverlayKeys()
 
     /** Fernbedienung / Tastatur: Pfeiltasten steuern das Disc-Menü bzw. spulen. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Schnellmenü und „Schaust du noch?“ haben Vorrang vor allen anderen Tasten
-        if (menuKey(event)) return true
+        // Schnellmenü, „Schaust du noch?“, Kinderfragen und Karte haben Vorrang vor allen anderen Tasten
+        if (overlayKeys.handle(event)) return true
+        if (com.example.sunflix.ui.PlayerSheet.open != null) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backConsumed = hideOverlay()
             if (backConsumed) { if (event.action == KeyEvent.ACTION_UP) backConsumed = false; return true }
@@ -540,7 +514,7 @@ class VlcPlayerActivity : ComponentActivity() {
             val itemId = intent.getStringExtra(EXTRA_ITEM)
             val paused = paused()
             LaunchedEffect(paused) { if (!paused) xrayHidden = false }
-            if (itemId != null && !discMode && paused && !osd.visible) {
+            if (itemId != null && !discMode && paused && !osd.visible && com.example.sunflix.ui.PlayerSheet.open == null) {
                 Box(Modifier.align(Alignment.CenterStart)) {
                     com.example.sunflix.ui.PauseInfo(itemId, ui.timeMs, player.length.coerceAtLeast(0))
                 }
@@ -573,7 +547,10 @@ class VlcPlayerActivity : ComponentActivity() {
                 onPause = { player.pause() },
                 onContinue = { player.play() },
                 onExit = { finish() },
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.align(Alignment.Center),
+                itemId = itemId.takeIf { !discMode },
+                position = { ui.timeMs },
+                playing = { player.isPlaying },
             )
         }
     }

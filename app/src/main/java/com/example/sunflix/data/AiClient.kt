@@ -450,7 +450,10 @@ class AiClient(private val apiKey: String, private val model: String, private va
         }
     }
 
-    /** Für die Automatik ([AutoAi]): sachliche Anfrage mit JSON-Antwort. */
+    /** Ist überhaupt ein KI-Zugang eingetragen? (sagt nichts über die Gültigkeit) */
+    val configured: Boolean get() = apiKey.isNotBlank()
+
+    /** Sachliche Anfrage mit JSON-Antwort (Automatik, Schauplätze, Kinderfragen). */
     internal suspend fun json(system: String, user: String): JSONObject = askJson(system, user, 0.1)
 
     /** Kleiner Helfer: Systemtext + Nutzertext → JSON-Antwort. */
