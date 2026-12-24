@@ -334,13 +334,15 @@ class EmbyClient(
     ): List<EmbyItem> {
         val include = libraryTypes(type, collectionType)
         if (include == null && type != "BoxSet") return children(parentId)
+        // Weihnachts-Sammlung: auch die Folgen zeigen, die Emby selbst nicht in Sammlungen aufnimmt
+        val extra = if (type == "BoxSet" && Christmas.isCollection(parentId)) Christmas.missingEpisodes(this).filter { !unwatchedOnly || !it.played } else emptyList()
         val query = "/Users/$userId/Items?ParentId=$parentId" +
             (if (include != null) "&Recursive=true&IncludeItemTypes=$include" else "") +
             "&SortBy=${sort.apiValue}&SortOrder=${if (descending) "Descending" else "Ascending"}" +
             (if (unwatchedOnly) "&Filters=IsUnplayed" else "") +
             "&Fields=$LIST_FIELDS${if (detailed) ",Overview,Genres" else ""}$LIST_IMAGES&EnableTotalRecordCount=false"
         // Zufällig: jede Anfrage würfelt neu – daher nicht aufteilen
-        if (sort == SortOption.Random) return parseItems(call("GET", query))
+        if (sort == SortOption.Random) return (parseItems(call("GET", query)) + extra).distinctBy { it.id }.let { if (extra.isEmpty()) it else it.shuffled() }
         val all = LinkedHashMap<String, EmbyItem>()   // doppelte Einträge an Seitengrenzen vermeiden
         var start = 0
         while (true) {
@@ -349,7 +351,7 @@ class EmbyClient(
             items.forEach { all[it.id] = it }
             start += delivered
             // Mehr als verlangt = Server kennt keine Seiten, dann ist schon alles da
-            if (delivered != limit) return all.values.toList()
+            if (delivered != limit) return all.values.toList() + extra.filter { it.id !in all }
             onPage(all.values.toList())
         }
     }
@@ -357,6 +359,10 @@ class EmbyClient(
     /** Auflösung, HDR, Ton und Untertitel für einige Titel (Cover-Plaketten). */
     suspend fun techInfo(ids: List<String>): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?Ids=${ids.joinToString(",")}&Fields=MediaStreams,Video3DFormat,OfficialRating&EnableImages=false"))
+
+    /** Titel anhand ihrer IDs (was der Benutzer nicht sehen darf, fehlt). */
+    suspend fun byIds(ids: List<String>): List<EmbyItem> =
+        ids.chunked(60).flatMap { parseItems(call("GET", "/Users/$userId/Items?Ids=${it.joinToString(",")}&Fields=$FIELDS")) }
 
     /** Trailer, die neben dem Film auf dem Server liegen. */
     suspend fun localTrailers(itemId: String): List<EmbyItem> =
@@ -480,6 +486,7 @@ class EmbyClient(
     suspend fun findCollection(name: String): EmbyItem? =
         parseItems(call("GET", "/Users/$userId/Items?Recursive=true&IncludeItemTypes=BoxSet&SearchTerm=${java.net.URLEncoder.encode(name, "UTF-8")}&Fields=$FIELDS"))
             .firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?.also { if (name == Christmas.COLLECTION) Christmas.remember(it.id) }
 
     /** Neue Sammlung anlegen (Administrator). Liefert die ID. */
     suspend fun createCollection(name: String, ids: List<String>): String {
@@ -495,6 +502,10 @@ class EmbyClient(
     /** Inhalt einer Sammlung. */
     suspend fun collectionItems(collectionId: String): List<EmbyItem> =
         parseItems(call("GET", "/Users/$userId/Items?ParentId=$collectionId&SortBy=SortName&Fields=$FIELDS"))
+
+    /** Nur die IDs einer Sammlung – ohne Kinder-Filter. */
+    suspend fun collectionIds(collectionId: String): Set<String> =
+        JSONObject(call("GET", "/Users/$userId/Items?ParentId=$collectionId&EnableImages=false")).objects("Items").map { it.getString("Id") }.toSet()
 
     /** Alle Favoriten des Benutzers, frisch vom Server. */
     suspend fun favoritesAll(sortBy: String = "SortName", descending: Boolean = false): List<EmbyItem> =

@@ -120,9 +120,14 @@ fun HomeScreen(
                             e.id == layout.BIRTH_YEAR -> BirthYearRow(client, onOpen)
                             e.id == layout.CHRISTMAS -> if (com.example.sunflix.data.Christmas.isSeason()) {
                                 val xmas by rememberLoad(client, refresh) { com.example.sunflix.data.Christmas.homeItems(client) }
-                                xmas.valueOrNull?.takeIf { it.isNotEmpty() }?.let {
+                                val (episodes, films) = xmas.valueOrNull.orEmpty().partition { it.type == "Episode" }
+                                if (films.isNotEmpty()) {
                                     SectionTitle("🎄 Weihnachtsfilme")
-                                    PosterRow(it, client, onOpen)
+                                    PosterRow(films, client, onOpen)
+                                }
+                                if (episodes.isNotEmpty()) {
+                                    SectionTitle("🎄 Weihnachtsfolgen")
+                                    PosterRow(episodes, client, onOpen)
                                 }
                             }
                             e.id == layout.FAVORITES -> {

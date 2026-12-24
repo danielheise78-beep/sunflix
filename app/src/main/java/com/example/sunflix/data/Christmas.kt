@@ -10,7 +10,8 @@ import java.time.LocalDate
 /**
  * 🎄 Weihnachtsfilme: holt automatisch die beliebtesten Weihnachtsfilme über Seerr auf den Server
  * und sortiert alle vorhandenen in die Sammlung „Weihnachtsfilme“ (sichtbar in Emby und als Reihe
- * auf der Startseite). Erkennung über das TMDB-Schlagwort „christmas“ plus typische Titel.
+ * auf der Startseite). Erkennung über das TMDB-Schlagwort „christmas“ plus typische Titel;
+ * weitere Filme und die Weihnachtsfolgen von Serien findet die KI ([AutoAi]).
  */
 object Christmas {
     const val COLLECTION = "Weihnachtsfilme"
@@ -46,20 +47,42 @@ object Christmas {
 
     private val TITLE_TERMS = listOf("Weihnacht", "Christmas", "Xmas", "Grinch", "Santa Clause", "Nikolaus", "Christkind")
 
+    // ---- Weihnachtsfolgen von Serien ----
+
+    @Volatile private var collectionId: String? = null
+    @Volatile private var episodes: List<String> = emptyList()
+
+    internal fun remember(id: String) { collectionId = id }
+    fun isCollection(id: String) = id == collectionId
+
+    fun init(context: Context) { episodes = prefs(context).getString("episodes", "").orEmpty().split(",").filter { it.isNotBlank() } }
+
+    internal fun setEpisodes(context: Context, ids: List<String>) {
+        episodes = ids
+        prefs(context).edit { putString("episodes", ids.joinToString(",")) }
+    }
+
+    /** Folgen, die zur Sammlung gehören, dort aber fehlen, weil der Server nur ganze Serien und Filme aufnimmt. */
+    suspend fun missingEpisodes(client: EmbyClient): List<EmbyItem> = runCatching {
+        if (episodes.isEmpty()) emptyList()
+        else client.byIds(episodes).sortedWith(compareBy({ it.seriesName }, { it.parentIndexNumber }, { it.indexNumber }))
+    }.getOrDefault(emptyList())
+
     /** Inhalt für die Startseite: die Sammlung, sonst Titelsuche. */
     suspend fun homeItems(client: EmbyClient): List<EmbyItem> {
         val col = runCatching { client.findCollection(COLLECTION) }.getOrNull()
         val list = if (col != null) client.collectionItems(col.id)
         else TITLE_TERMS.flatMap { runCatching { client.searchMovies(it) }.getOrDefault(emptyList()) }.distinctBy { it.id }
+        val all = (list + missingEpisodes(client)).distinctBy { it.id }
         // Ungesehene zuerst, sonst gemischt – jeden Tag eine andere Reihenfolge
         val seed = LocalDate.now().toEpochDay()
-        return list.shuffled(kotlin.random.Random(seed)).sortedBy { it.played }
+        return all.shuffled(kotlin.random.Random(seed)).sortedBy { it.played }
     }
 
     /** Automatischer Lauf beim App-Start (Administrator, höchstens alle 20 Stunden). */
     suspend fun autoRun(context: Context, client: EmbyClient) {
         if (ServerPlugin.info?.christmasServer == true) return   // läuft schon auf dem Sunflix-Server
-        if (!AdminState.isAdmin || !enabled(context) || !isLoadingSeason() || running) return
+        if (!AdminState.isAdmin || !enabled(context) || !isSeason() || running) return
         val last = prefs(context).getLong("last", 0L)
         if (System.currentTimeMillis() - last < 20 * 3600_000L) return
         run(context, client)
@@ -101,7 +124,8 @@ object Christmas {
                 good = top.size
                 have = top.count { it.available || it.partially || it.tmdbId in inLibrary }
                 pending = top.count { it.requested && !(it.available || it.partially || it.tmdbId in inLibrary) }
-                val missing = top.filter { !it.available && !it.requested && !it.partially && it.tmdbId !in inLibrary }
+                // Nachgeladen wird nur bis Heiligabend, einsortiert bis Dreikönig
+                val missing = if (!isLoadingSeason()) emptyList() else top.filter { !it.available && !it.requested && !it.partially && it.tmdbId !in inLibrary }
                 missing.forEachIndexed { i, m ->
                     status = "🎄 Frage an (${i + 1}/${missing.size}): ${m.title}"
                     if (runCatching { seerr.requestMovie(m.tmdbId) }.isSuccess) requested++ else failed++

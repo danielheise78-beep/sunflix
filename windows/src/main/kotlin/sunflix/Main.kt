@@ -63,6 +63,7 @@ fun main() {
     com.example.sunflix.data.HttpCache.init(context)
     ServerKind.init(context)
     com.example.sunflix.data.VersionChoice.init(context)
+    com.example.sunflix.data.Christmas.init(context)
     // Alle 2 Minuten prüfen, ob die lokale oder externe Server-Adresse passt
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
         while (true) {

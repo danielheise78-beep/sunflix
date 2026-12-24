@@ -450,6 +450,9 @@ class AiClient(private val apiKey: String, private val model: String, private va
         }
     }
 
+    /** Für die Automatik ([AutoAi]): sachliche Anfrage mit JSON-Antwort. */
+    internal suspend fun json(system: String, user: String): JSONObject = askJson(system, user, 0.1)
+
     /** Kleiner Helfer: Systemtext + Nutzertext → JSON-Antwort. */
     private suspend fun askJson(system: String, user: String, temperature: Double = 0.3): JSONObject = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")

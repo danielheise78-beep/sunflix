@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +93,9 @@ fun DoctorScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: () -> U
         }
 
         if (result == null && !busy) {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                AutoInfoCard(client, onOpen)
+                Spacer(Modifier.height(16.dp))
                 Text(
                     "Der Doktor untersucht alle Filme und Folgen: doppelte Filme, nicht erkannte Titel, fehlende Cover " +
                         "und Beschreibungen, verdächtig kleine Dateien, Filme ohne Untertitel und SD-Qualität.",
@@ -113,6 +117,7 @@ fun DoctorScreen(client: EmbyClient, onOpen: (EmbyItem) -> Unit, onBack: () -> U
         result?.takeIf { !busy }?.let { list ->
             val problems = list.sumOf { it.findings.size }
             LazyColumn(Modifier.fillMaxSize()) {
+                item { Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { AutoInfoCard(client, onOpen) } }
                 item {
                     Text(
                         if (problems == 0) "Alles gesund! 🎉" else "$problems Auffälligkeiten gefunden",

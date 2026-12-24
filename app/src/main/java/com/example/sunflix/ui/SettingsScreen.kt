@@ -459,6 +459,7 @@ fun SettingsScreen(
                 if (isAdmin && com.example.sunflix.data.ServerPlugin.info?.christmasServer == true) Card("🎄 Weihnachtsfilme") {
                     Text("Läuft automatisch auf dem Sunflix-Server – Einstellungen dort unter „Automatik“.",
                         style = MaterialTheme.typography.bodySmall, color = SunYellow)
+                    ChristmasAiStatus(client)
                 } else if (isAdmin) Card("🎄 Weihnachtsfilme") {
                     val xmas = com.example.sunflix.data.Christmas
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -467,12 +468,12 @@ fun SettingsScreen(
                     var rating by remember { mutableStateOf(xmas.minRating(context)) }
                     Text(
                         "Holt die beliebtesten Weihnachtsfilme über Seerr auf den Server und sortiert alle in die Sammlung " +
-                            "„Weihnachtsfilme“. Vom 1. November bis 6. Januar erscheint sie als eigene Reihe auf der Startseite.",
+                            "„Weihnachtsfilme“, dazu die Weihnachtsfolgen deiner Serien. Vom 1. November bis 6. Januar erscheint alles auf der Startseite.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(6.dp))
-                    Choice("Automatisch (täglich 1. Nov. – 24. Dez.)", auto) { auto = !auto; xmas.setEnabled(context, auto) }
+                    Choice("Automatisch (täglich 1. Nov. – 6. Jan.)", auto) { auto = !auto; xmas.setEnabled(context, auto) }
                     Text("Top-Filme, die immer da sein sollen", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         xmas.TARGETS.forEach { n ->
@@ -494,6 +495,7 @@ fun SettingsScreen(
                     ) { Text(if (xmas.running) "Läuft …" else "🎄 Jetzt ausführen") }
                     val st = xmas.status.ifBlank { xmas.lastStatus(context) }
                     if (st.isNotBlank()) Text(st, style = MaterialTheme.typography.bodySmall, color = SunYellow)
+                    ChristmasAiStatus(client)
                 }
 
             }

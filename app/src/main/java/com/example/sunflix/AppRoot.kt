@@ -163,6 +163,8 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
         runCatching { com.example.sunflix.data.ServerPlugin.detect(client, com.example.sunflix.data.Settings(appContext).sunflixServer) }
         // 🎄 In der Weihnachtszeit fehlende Weihnachtsfilme nachladen und einsortieren
         runCatching { com.example.sunflix.data.Christmas.autoRun(appContext, client) }
+        // 🤖 Fehlende Filminfos ergänzen, Weihnachtsfilme und -folgen suchen (läuft im Hintergrund weiter)
+        com.example.sunflix.data.AutoAi.autoRun(appContext, client)
     }
 
     // Reiter in eigener Reihenfolge; „Einstellungen“ bleibt immer sichtbar
