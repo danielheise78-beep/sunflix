@@ -17,6 +17,8 @@ data class YtVideo(
     val duration: String? = null,
     val views: Long? = null,
     val live: Boolean = false,
+    /** Sprache des Tons laut Kanal (de, en-US …), oft nicht angegeben */
+    val audioLanguage: String? = null,
 )
 
 /**
@@ -83,6 +85,9 @@ object YouTube {
         title to details(items.mapNotNull { it.optJSONObject("contentDetails")?.optString("videoId") })
     }
 
+    /** Angaben zu bekannten Videos (kostet kaum Kontingent); gelöschte fehlen im Ergebnis. */
+    suspend fun videos(ids: List<String>): List<YtVideo> = cached("videos:$ids", 60) { details(ids) }
+
     private suspend fun details(ids: List<String>): List<YtVideo> {
         if (ids.isEmpty()) return emptyList()
         val byId = parseVideos(api("/videos?part=snippet,contentDetails,statistics&hl=de&id=${ids.take(50).joinToString(",")}"))
@@ -105,6 +110,7 @@ object YouTube {
             duration = v.optJSONObject("contentDetails")?.optString("duration")?.let(::prettyDuration),
             views = v.optJSONObject("statistics")?.optString("viewCount")?.toLongOrNull(),
             live = sn.optString("liveBroadcastContent") == "live",
+            audioLanguage = sn.optString("defaultAudioLanguage").ifBlank { null },
         )
     }
 
@@ -125,10 +131,16 @@ object YouTube {
     }
 
     /** In der YouTube-App (Handy/Fernseher) bzw. im Browser (Windows) abspielen. */
-    fun play(context: Context, video: YtVideo) {
+    fun play(context: Context, video: YtVideo) = open(context, video.id)
+
+    fun open(context: Context, videoId: String) = browse(context, "https://www.youtube.com/watch?v=$videoId")
+
+    fun openSearch(context: Context, query: String) = browse(context, "https://www.youtube.com/results?search_query=${enc(query)}")
+
+    private fun browse(context: Context, url: String) {
         runCatching {
             context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video.id}"))
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

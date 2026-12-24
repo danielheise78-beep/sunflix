@@ -61,6 +61,13 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Sunflix" />
 
+        <!-- Trailer (YouTube-Player) -->
+        <activity
+            android:name=".player.TrailerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.Sunflix" />
+
         <!-- VLC-Engine: DVD-/Blu-ray-ISOs mit Menü -->
         <activity
             android:name=".player.VlcPlayerActivity"

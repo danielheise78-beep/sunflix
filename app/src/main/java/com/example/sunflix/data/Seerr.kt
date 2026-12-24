@@ -227,6 +227,15 @@ class SeerrClient(baseUrl: String, private val apiKey: String, private val cooki
         return media to seasons
     }
 
+    /** Trailer laut TMDB: (YouTube-Kennung, Name). */
+    suspend fun trailers(type: String, tmdbId: Int): List<Pair<String, String>> {
+        val list = JSONObject(call("GET", "/$type/$tmdbId?language=de")).optJSONArray("relatedVideos") ?: return emptyList()
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .filter { it.optString("site").equals("YouTube", true) && it.optString("type") in listOf("Trailer", "Teaser") }
+            .sortedBy { if (it.optString("type") == "Trailer") 0 else 1 }
+            .mapNotNull { v -> v.optString("key").takeIf { Regex("[\\w-]{11}").matches(it) }?.let { it to v.optString("name") } }
+    }
+
     /** Sucht einen Film; bevorzugt den Treffer mit passendem Jahr. */
     suspend fun findMovie(title: String, year: Int?): SeerrMovie? =
         find(title, year, "movie")?.let { SeerrMovie(it.tmdbId, it.title, it.year, it.status) }

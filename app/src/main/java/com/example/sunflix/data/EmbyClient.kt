@@ -364,6 +364,19 @@ class EmbyClient(
     suspend fun byIds(ids: List<String>): List<EmbyItem> =
         ids.chunked(60).flatMap { parseItems(call("GET", "/Users/$userId/Items?Ids=${it.joinToString(",")}&Fields=$FIELDS")) }
 
+    class TrailerInfo(val originalTitle: String?, val tmdbId: Int?, val urls: List<Pair<String, String>>)
+
+    /** Hinterlegte Trailer-Adressen (Adresse, Name), Originaltitel und TMDB-Kennung. */
+    suspend fun trailerInfo(itemId: String): TrailerInfo {
+        val o = JSONObject(call("GET", "/Users/$userId/Items/$itemId?Fields=RemoteTrailers,OriginalTitle,ProviderIds"))
+        val list = o.optJSONArray("RemoteTrailers")
+        return TrailerInfo(
+            o.optString("OriginalTitle").ifBlank { null },
+            o.optJSONObject("ProviderIds")?.let { p -> p.keys().asSequence().firstOrNull { it.equals("Tmdb", true) }?.let { p.optString(it).toIntOrNull() } },
+            (0 until (list?.length() ?: 0)).mapNotNull { i -> list!!.optJSONObject(i)?.let { it.optString("Url") to it.optString("Name") } },
+        )
+    }
+
     /** Trailer, die neben dem Film auf dem Server liegen. */
     suspend fun localTrailers(itemId: String): List<EmbyItem> =
         runCatching { parseItems(call("GET", "/Users/$userId/Items/$itemId/LocalTrailers")) }.getOrDefault(emptyList())
