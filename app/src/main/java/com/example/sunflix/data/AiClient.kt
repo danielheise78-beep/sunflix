@@ -9,9 +9,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Eine Quizfrage mit vier Antworten. */
-data class QuizQuestion(val question: String, val answers: List<String>, val correct: Int, val explanation: String)
-
 /** Ein Fundort der Szenen-Suche. */
 /** Verstandene Sprachsuche */
 data class VoiceIntent(
@@ -381,111 +378,6 @@ class AiClient(private val apiKey: String, private val model: String, private va
             val reallyMissing = missing.filter { (t, _) -> movies.none { it.name.equals(t, ignoreCase = true) } }
             if (owned.isEmpty() || reallyMissing.isEmpty()) null
             else Franchise(o.optString("name", "Reihe"), owned.distinctBy { it.id }, reallyMissing)
-        }
-    }
-
-    /** Film-Quiz: 5 Fragen zur Handlung, erzeugt aus den Untertiteln. */
-    /** 🎯 Film-Bingo: 30 kurze Ereignisse, die im Film vorkommen könnten – ohne Spoiler. */
-    suspend fun bingo(title: String, info: String): List<String> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
-        val system = """
-            Du erstellst Felder für ein lustiges Film-Bingo, das eine Familie beim gemeinsamen Schauen spielt.
-            Schreibe genau 30 kurze Ereignisse (höchstens 6 Wörter), die in diesem Film bzw. dieser Folge passieren können:
-            typische Momente des Genres, Eigenheiten der Figuren, Dinge im Bild, typische Situationen.
-            Mische sichere und seltenere Ereignisse. KEINE Spoiler (kein Ende, keine Wendungen, keine Tode).
-            Deutsch, locker und witzig.
-            Antworte NUR mit den 30 Zeilen, eine pro Zeile, ohne Nummern, ohne Aufzählungszeichen, ohne Anführungszeichen.
-        """.trimIndent()
-        val body = JSONObject()
-            .put("model", model)
-            .put("temperature", 0.9)
-            .put(
-                "messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n$info"))
-            )
-        var last: Exception? = null
-        repeat(2) {
-            try {
-                val text = post(body)
-                // Zeilen säubern: Nummern, Spiegelstriche, Anführungszeichen, JSON-Reste entfernen
-                val list = text.lines()
-                    .map { it.trim().trimStart('-', '*', '•', '·', ' ').replace(Regex("^\\d+[.)]\\s*"), "") }
-                    .map { it.trim().trim('"', '„', '“', '”', ',', '[', ']', '{', '}').trim() }
-                    .filter { it.length in 3..60 && !it.startsWith("felder", true) && !it.contains("```") }
-                    .distinct()
-                if (list.size >= 16) {
-                    // Zu wenige? Mit allgemeinen Film-Momenten auffüllen
-                    val filler = listOf("Jemand rennt", "Telefon klingelt", "Dramatische Musik", "Ein Kuss", "Jemand lügt",
-                        "Auto-Szene", "Jemand isst", "Tür knallt", "Jemand flüstert", "Zeitlupe", "Jemand weint", "Explosion")
-                    return@withContext (list + filler.filter { it !in list }).take(maxOf(24, list.size))
-                }
-                last = EmbyException("nur ${list.size} Felder")
-            } catch (e: Exception) { last = e }
-        }
-        throw EmbyException("Die KI hat keine Bingo-Karte geliefert – bitte nochmal versuchen" + (last?.message?.let { " ($it)" } ?: ""))
-    }
-
-    suspend fun quiz(title: String, transcript: String, difficulty: String): List<QuizQuestion> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw EmbyException("Kein KI-Schlüssel – bitte in den Einstellungen eintragen")
-        val system = """
-            Du erstellst ein unterhaltsames Quiz zu einem Film bzw. einer Folge, die der Nutzer gerade gesehen hat.
-            Grundlage sind die Untertitel (Zeitstempel ignorieren) und dein Wissen über den Titel.
-            Schwierigkeit: $difficulty.
-            Erstelle genau 5 Fragen auf Deutsch: Handlung, Figuren, Zitate, Details. Jede Frage hat genau 4 Antworten,
-            genau eine ist richtig, die falschen sind plausibel. Mische die Position der richtigen Antwort.
-            Antworte NUR mit JSON:
-            {"fragen": [{"frage": "…", "antworten": ["…","…","…","…"], "richtig": 0, "erklaerung": "kurz, warum"}]}
-        """.trimIndent()
-        val body = JSONObject()
-            .put("model", model)
-            .put("temperature", 0.8)
-            .put(
-                "messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    // Sehr lange Untertitel kürzen (Anfang, Mitte, Ende bleiben erhalten)
-                    .put(JSONObject().put("role", "user").put("content", "TITEL: $title\n\nUNTERTITEL:\n${shorten(transcript, 120_000)}"))
-            )
-        // Bis zu zwei Versuche – falls die Antwort unbrauchbar ist
-        var last: Exception? = null
-        repeat(2) {
-            try {
-                val list = parseQuiz(extractJson(post(body)))
-                if (list.isNotEmpty()) return@withContext list
-            } catch (e: Exception) { last = e }
-        }
-        throw EmbyException("Die KI hat kein Quiz geliefert – bitte nochmal versuchen" + (last?.message?.let { " ($it)" } ?: ""))
-    }
-
-    private fun shorten(text: String, max: Int): String {
-        if (text.length <= max) return text
-        val part = max / 3
-        val mid = text.length / 2
-        return text.take(part) + "\n[…]\n" + text.substring(mid - part / 2, mid + part / 2) + "\n[…]\n" + text.takeLast(part)
-    }
-
-    /** Liest das Quiz tolerant: deutsche oder englische Schlüssel, richtige Antwort als Zahl, Buchstabe oder Text. */
-    private fun parseQuiz(json: JSONObject): List<QuizQuestion> {
-        val arr = json.optJSONArray("fragen") ?: json.optJSONArray("questions") ?: json.optJSONArray("quiz") ?: JSONArray()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val a = o.optJSONArray("antworten") ?: o.optJSONArray("answers") ?: o.optJSONArray("optionen") ?: return@mapNotNull null
-            val answers = List(a.length()) { idx ->
-                a.optJSONObject(idx)?.let { it.optString("text", it.optString("antwort")) } ?: a.optString(idx)
-            }.map { it.trim() }
-            val raw = o.opt("richtig") ?: o.opt("correct") ?: o.opt("loesung")
-            val correct = when (raw) {
-                is Number -> raw.toInt()
-                is String -> raw.trim().let { r ->
-                    r.toIntOrNull()
-                        ?: r.singleOrNull()?.uppercaseChar()?.let { c -> if (c in 'A'..'D') c - 'A' else null }
-                        ?: answers.indexOfFirst { it.equals(r, ignoreCase = true) }
-                }
-                else -> -1
-            }
-            val question = o.optString("frage", o.optString("question"))
-            if (question.isBlank() || answers.size < 2 || correct !in answers.indices) return@mapNotNull null
-            QuizQuestion(question, answers, correct, o.optString("erklaerung", o.optString("explanation")))
         }
     }
 

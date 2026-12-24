@@ -130,6 +130,25 @@ fun HeroTitle(client: EmbyClient, item: EmbyItem, logoOwner: Pair<String, String
     )
 }
 
+/** „Mehr“: hält alles außer Abspielen/Fortsetzen zurück, bis man es braucht. */
+@Composable
+fun MoreButton(open: Boolean, onToggle: () -> Unit) =
+    PillButton(if (isCrystal) (if (open) "Weniger" else "Mehr") else if (open) "▲ Weniger" else "▼ Mehr", onToggle, glyph = if (isCrystal) (if (open) Glyph.Up else Glyph.Down) else null)
+
+/** Die Aktionen hinter „Mehr“, klappen unter den Hauptknöpfen auf. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun MorePanel(open: Boolean, content: @Composable () -> Unit) {
+    if (!open) return
+    val shape = RoundedCornerShape(16.dp)
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(top = 10.dp).clip(shape).background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f), shape).padding(12.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
 /** Kompakter Knopf wie in Emby. Fernbedienung: fokussiert weiß mit dunkler Schrift. */
 @Composable
 fun PillButton(

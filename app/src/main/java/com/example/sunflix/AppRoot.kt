@@ -69,7 +69,6 @@ sealed interface Screen {
     data object Favorites : Screen
     data object League : Screen
     data object Quality : Screen
-    data class Bingo(val id: String) : Screen
     data object Root : Screen
     data class Folder(val id: String, val title: String, val type: String?, val collectionType: String?) : Screen
     data class Detail(val id: String) : Screen
@@ -81,7 +80,6 @@ sealed interface Screen {
     data object GapFinder : Screen
     data object Doctor : Screen
     data object Layout : Screen
-    data class Quiz(val id: String) : Screen
     data object Achievements : Screen
     data object Users : Screen
     data class Images(val id: String, val type: String) : Screen
@@ -310,8 +308,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                     },
                     onSceneSearch = { item -> push(Screen.Scene(item.id)) },
                     onPerson = { p -> push(Screen.PersonPage(p.id, p.name)) },
-                    onQuiz = { item -> push(Screen.Quiz(item.id)) },
-                    onBingo = { item -> push(Screen.Bingo(item.id)) },
                     onImages = { item, type -> push(Screen.Images(item.id, type)) }
                 )
                 is Screen.Ai -> AiScreen(client, open, initialQuery = screen.query, onBack = pop)
@@ -321,8 +317,6 @@ private fun LoggedInApp(client: EmbyClient, store: SessionStore, onLogout: () ->
                 Screen.GapFinder -> com.example.sunflix.ui.GapFinderScreen(client, onBack = pop)
                 Screen.Doctor -> com.example.sunflix.ui.DoctorScreen(client, open, onBack = pop)
                 Screen.Layout -> com.example.sunflix.ui.LayoutScreen(client, onBack = pop)
-                is Screen.Quiz -> com.example.sunflix.ui.QuizScreen(client, screen.id, onBack = pop)
-                is Screen.Bingo -> com.example.sunflix.ui.BingoScreen(client, screen.id, onBack = pop)
                 Screen.League -> com.example.sunflix.ui.LeagueScreen(onBack = pop)
                 Screen.Quality -> com.example.sunflix.ui.QualityScreen(onBack = pop)
                 Screen.Achievements -> com.example.sunflix.ui.AchievementsScreen(client, onBack = pop)

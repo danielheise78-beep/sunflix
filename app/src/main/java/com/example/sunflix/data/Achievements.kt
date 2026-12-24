@@ -7,10 +7,8 @@ import org.json.JSONObject
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
-/** Zähler für Aktionen in der App (Quiz, KI, Downloads …). */
+/** Zähler für Aktionen in der App (KI, Downloads …). */
 object Stats {
-    const val QUIZ_DONE = "quiz_done"
-    const val QUIZ_PERFECT = "quiz_perfect"
     const val SCENE_FOUND = "scene_found"
     const val AI_ASK = "ai_ask"
     const val TV_WATCH = "tv_watch"
@@ -98,8 +96,6 @@ class AchievementEngine(private val client: EmbyClient, private val context: Con
             Badge("genres", "🧭", "Genre-Entdecker", "Titel aus 12 verschiedenen Genres", 12, genres),
             Badge("horror", "🎃", "Hartgesotten", "10 Horrorfilme überlebt", 10, horror),
             Badge("nightowl", "🦉", "Nachteule", "5× zwischen Mitternacht und 4 Uhr geschaut", 5, nightOwl),
-            Badge("quiz1", "🧠", "Quizmaster", "Ein Film-Quiz mit voller Punktzahl", 1, s(Stats.QUIZ_PERFECT)),
-            Badge("quiz10", "🏆", "Quiz-Champion", "10 Quizze mit voller Punktzahl", 10, s(Stats.QUIZ_PERFECT)),
             Badge("detective", "🔎", "Szenen-Detektiv", "5 Szenen per KI gefunden", 5, s(Stats.SCENE_FOUND)),
             Badge("ai", "🤖", "KI-Flüsterer", "10× die KI nach Empfehlungen gefragt", 10, s(Stats.AI_ASK)),
             Badge("zapper", "📡", "Zapper", "10× Sunflix TV eingeschaltet", 10, s(Stats.TV_WATCH)),

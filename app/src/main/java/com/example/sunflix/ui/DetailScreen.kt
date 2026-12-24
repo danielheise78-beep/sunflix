@@ -64,9 +64,7 @@ fun DetailScreen(
     onSimilar: ((EmbyItem) -> Unit)? = null,
     onSceneSearch: ((EmbyItem) -> Unit)? = null,
     onPerson: ((com.example.sunflix.data.Person) -> Unit)? = null,
-    onQuiz: ((EmbyItem) -> Unit)? = null,
     onImages: ((EmbyItem, String) -> Unit)? = null,
-    onBingo: ((EmbyItem) -> Unit)? = null,
 ) {
     val refresh = rememberResumeCounter()
     val state by rememberLoad(itemId, refresh) { client.itemWithPeople(itemId) }
@@ -74,7 +72,7 @@ fun DetailScreen(
         LoadView(state) { item ->
             val tint = rememberCoverColor(item.coverImage?.let { (id, tag) -> client.imageUrl(id, tag, maxHeight = 200) })
             CoverTinted(tint) {
-                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onQuiz, onImages, onBingo, onDeleted = onBack)
+                DetailContent(client, item, onSimilar, onSceneSearch, onPerson, onImages, onDeleted = onBack)
             }
         }
         BackOverlay(onBack)
@@ -89,9 +87,7 @@ private fun DetailContent(
     onSimilar: ((EmbyItem) -> Unit)?,
     onSceneSearch: ((EmbyItem) -> Unit)?,
     onPerson: ((com.example.sunflix.data.Person) -> Unit)?,
-    onQuiz: ((EmbyItem) -> Unit)?,
     onImages: ((EmbyItem, String) -> Unit)? = null,
-    onBingo: ((EmbyItem) -> Unit)? = null,
     onDeleted: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -102,6 +98,8 @@ private fun DetailContent(
     val src by rememberLoad(item.id, isVideo) { if (isVideo) client.mediaSource(item.id) else null }
     var audioPref by remember(item.id, item.seriesId) { mutableStateOf(settings.audioPrefFor(item.id, item.seriesId)) }
     var chaptersOpen by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var more by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
     Column(Modifier.verticalScroll(rememberReturnScrollState())) {
         DetailHero(client, item) {
             if (item.type == "Episode" && item.seriesName != null) Text(item.seriesName!!, style = MaterialTheme.typography.titleMedium,
@@ -140,26 +138,26 @@ private fun DetailContent(
                     primary = true,
                     focusRequester = playFocus
                 )
+                MoreButton(more) { more = !more }
+            }
+            MorePanel(more) {
                 if (canResume) PillButton("↺ Von vorne", { Playback.play(context, client, item, 0L) })
                 DownloadSection(client, item)
                 if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))
                     PillButton("🎬 Szene", { onSceneSearch(item) })
-                if (onQuiz != null && isVideo) PillButton("❓ Quiz", { onQuiz(item) })
-                if (onBingo != null && isVideo) PillButton("🎯 Bingo", { onBingo(item) })
                 if (onSimilar != null) PillButton("✨ Ähnliches", { onSimilar(item) })
-                DeleteButton(client, item, onDeleted = onDeleted)
-                // VLC nur versteckt im „⋯“-Menü (unter Windows ist der Player ohnehin VLC)
-                if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop) Box {
-                    var more by remember { mutableStateOf(false) }
-                    PillButton("⋯", { more = true })
-                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("▶ Mit VLC-Engine abspielen") },
-                            onClick = { more = false; Playback.playWithVlc(context, client, item) }
-                        )
+                // Unter Windows ist der Player ohnehin VLC
+                if (!item.isIso && !com.example.sunflix.data.Platform.isDesktop)
+                    PillButton("▶ Mit VLC abspielen", { Playback.playWithVlc(context, client, item) })
+                if (com.example.sunflix.data.AdminState.isAdmin) {
+                    PillButton("✏️ Bearbeiten", { editing = true })
+                    if (onImages != null) {
+                        PillButton("🖼 Cover", { onImages(item, "Primary") })
+                        PillButton("🖼 Hintergrund", { onImages(item, "Backdrop") })
                     }
                 }
+                DeleteButton(client, item, onDeleted = onDeleted)
             }
             if (chaptersOpen) ChaptersDialog(client, item, onPlayFrom = { ms ->
                 chaptersOpen = false
@@ -215,21 +213,6 @@ private fun DetailContent(
                         audioPref = settings.audioPrefFor(item.id, item.seriesId)
                     }
                 )
-            }
-            // Verwaltung (Administrator)
-            var editing by remember { mutableStateOf(false) }
-            if (com.example.sunflix.data.AdminState.isAdmin) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { editing = true }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
-                    Text("✏️ Bearbeiten", style = MaterialTheme.typography.labelMedium)
-                }
-                if (onImages != null) {
-                    TextButton(onClick = { onImages(item, "Primary") }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
-                        Text("🖼 Cover", style = MaterialTheme.typography.labelMedium)
-                    }
-                    TextButton(onClick = { onImages(item, "Backdrop") }, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp))) {
-                        Text("🖼 Hintergrund", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
             }
             if (editing) EditMetadataDialog(client, item.id) { saved ->
                 editing = false

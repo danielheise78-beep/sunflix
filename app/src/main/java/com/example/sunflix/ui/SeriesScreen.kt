@@ -148,6 +148,7 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
     val scope = rememberCoroutineScope()
     var fav by remember(s.id, s.favorite) { mutableStateOf(s.favorite) }
     var expanded by remember { mutableStateOf(false) }
+    var more by rememberSaveable(s.id) { mutableStateOf(false) }
 
     DetailHero(client, s) {
         HeroTitle(client, s)
@@ -186,6 +187,9 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
                     focusRequester = playFocus
                 )
             }
+            MoreButton(more) { more = !more }
+        }
+        MorePanel(more) {
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })

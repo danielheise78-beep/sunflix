@@ -65,7 +65,7 @@ fun LeagueScreen(onBack: () -> Unit) {
                 Text(t.month, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 if (t.ranking.isEmpty()) Text(
-                    "Noch keine Punkte diesen Monat – Film schauen, Quiz oder Bingo spielen!",
+                    "Noch keine Punkte diesen Monat – schau einen Film oder eine Folge!",
                     textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 val medals = listOf("🥇", "🥈", "🥉")
@@ -92,7 +92,7 @@ fun LeagueScreen(onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "Punkte: Film zu Ende 10 · Folge 3 · Quiz 5 je richtige Antwort · Bingo 20",
+                    "Punkte: Film zu Ende 10 · Folge 3",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

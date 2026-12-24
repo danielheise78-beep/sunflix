@@ -8,8 +8,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * 🏆 Familien-Liga: Punkte für geschaute Filme (10) und Folgen (3), Quiz (5 je richtige Antwort)
- * und Film-Bingo (20). Gemeinsame Tabelle für alle über den Sunflix-Server, Filmkönig des Monats.
+ * 🏆 Familien-Liga: Punkte für geschaute Filme (10) und Folgen (3). Gemeinsame Tabelle für alle über den Sunflix-Server, Filmkönig des Monats.
  */
 object League {
     data class Part(val label: String, val points: Int, val count: Int)
