@@ -135,8 +135,6 @@ object YouTube {
 
     fun open(context: Context, videoId: String) = browse(context, "https://www.youtube.com/watch?v=$videoId")
 
-    fun openSearch(context: Context, query: String) = browse(context, "https://www.youtube.com/results?search_query=${enc(query)}")
-
     private fun browse(context: Context, url: String) {
         runCatching {
             context.startActivity(

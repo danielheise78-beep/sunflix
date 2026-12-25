@@ -68,9 +68,9 @@ class TrailersTest {
 
     @Test fun `KinoCheck-Antwort`() {
         val v = """{"id":"v6tc","type":"video","youtube_video_id":"RYp8xMRaIMQ","title":"DUNE Trailer German Deutsch (2021)","language":"%s","categories":["Trailer"]}"""
-        Trailers.fromKinoCheck("""{"id":"a","tmdb_id":438631,"language":"de","trailer":${v.format("de")},"videos":[]}""")!!.let { assertEquals("RYp8xMRaIMQ", it.videoId); assertTrue(it.german) }
-        assertNotNull(Trailers.fromKinoCheck("""{"trailer":null,"videos":[${v.format("de")}]}"""))
-        assertNull(Trailers.fromKinoCheck("""{"trailer":${v.format("en")},"videos":[]}"""))
-        assertNull(Trailers.fromKinoCheck("""{"title":"Kevin - Allein zu Haus","trailer":null,"videos":[]}""")); assertNull(Trailers.fromKinoCheck("""{"trailer":null}"""))
+        Trailers.fromKinoCheck("""{"id":"a","tmdb_id":438631,"language":"de","trailer":${v.format("de")},"videos":[]}""").single().let { assertEquals("RYp8xMRaIMQ", it.videoId); assertTrue(it.german) }
+        assertEquals(1, Trailers.fromKinoCheck("""{"trailer":null,"videos":[${v.format("de")}]}""").size)
+        assertTrue(Trailers.fromKinoCheck("""{"trailer":${v.format("en")},"videos":[]}""").isEmpty())
+        assertTrue(Trailers.fromKinoCheck("""{"title":"Kevin - Allein zu Haus","trailer":null,"videos":[]}""").isEmpty()); assertTrue(Trailers.fromKinoCheck("""{"trailer":null}""").isEmpty())
     }
 }

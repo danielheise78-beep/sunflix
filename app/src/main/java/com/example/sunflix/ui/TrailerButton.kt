@@ -38,29 +38,26 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.example.sunflix.data.EmbyClient
 import com.example.sunflix.data.EmbyItem
-import com.example.sunflix.data.KidsMode
 import com.example.sunflix.data.Trailer
 import com.example.sunflix.data.TrailerResult
 import com.example.sunflix.data.Trailers
-import com.example.sunflix.data.YouTube
 import com.example.sunflix.player.Playback
 import com.example.sunflix.player.TrailerPlayer
 import com.example.sunflix.ui.theme.SunYellow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** „Trailer“ wie bei Emby: ein Druck spielt ab, bevorzugt deutsch. Lief nur der Originaltrailer, erscheint daneben die Suche nach dem deutschen. */
+/** „Trailer“ wie bei Emby: ein Druck spielt ab, bevorzugt deutsch. Immer in der App – es wird nie von selbst eine Webseite geöffnet. */
 @Composable
 fun TrailerButton(client: EmbyClient, item: EmbyItem) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
-    var original by remember(item.id) { mutableStateOf<TrailerResult?>(null) }
     var choice by remember(item.id) { mutableStateOf<TrailerResult?>(null) }
 
-    fun play(t: Trailer) {
+    fun play(t: Trailer, spare: List<String> = emptyList()) {
         val file = t.local
-        if (file != null) Playback.play(context, client, file) else t.videoId?.let { TrailerPlayer.play(context, it, "${item.name} – Trailer") }
+        if (file != null) Playback.play(context, client, file) else t.videoId?.let { TrailerPlayer.play(context, listOf(it) + spare, "${item.name} – Trailer") }
     }
     PillButton(if (busy) "▶ Suche Trailer …" else "▶ Trailer", {
         if (!busy) scope.launch {
@@ -69,31 +66,22 @@ fun TrailerButton(client: EmbyClient, item: EmbyItem) {
                 val r = Trailers(context, client).find(item)
                 when {
                     r.best != null -> {
-                        if (!r.best.german) {
-                            original = r
-                            Toast.makeText(context, "Kein deutscher Trailer hinterlegt – spiele den vorhandenen", Toast.LENGTH_SHORT).show()
-                        }
-                        play(r.best)
+                        if (!r.best.german) Toast.makeText(context, "Kein deutscher Trailer bekannt – spiele den vorhandenen", Toast.LENGTH_SHORT).show()
+                        play(r.best, r.spare)
                     }
                     r.others.isNotEmpty() -> choice = r
-                    // Im Kindermodus nicht ins offene YouTube schicken
-                    KidsMode.active -> Toast.makeText(context, "Kein Trailer gefunden", Toast.LENGTH_SHORT).show()
-                    else -> {
-                        Toast.makeText(context, "Suche den deutschen Trailer auf YouTube", Toast.LENGTH_SHORT).show()
-                        YouTube.openSearch(context, r.search)
-                    }
+                    else -> Toast.makeText(context, "Zu diesem Titel ist kein Trailer bekannt", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Toast.makeText(context, "Trailer: ${e.message ?: "Fehler"}", Toast.LENGTH_LONG).show()
             } finally { busy = false }
         }
     })
-    original?.takeIf { !KidsMode.active }?.let { r -> PillButton("Deutschen Trailer suchen", { YouTube.openSearch(context, r.search) }) }
-    choice?.let { r -> TrailerDialog(r, onPlay = { choice = null; play(it) }, onSearch = { choice = null; YouTube.openSearch(context, r.search) }, onDismiss = { choice = null }) }
+    choice?.let { r -> TrailerDialog(r, onPlay = { choice = null; play(it) }, onDismiss = { choice = null }) }
 }
 
 @Composable
-internal fun TrailerDialog(result: TrailerResult, onPlay: (Trailer) -> Unit, onSearch: () -> Unit, onDismiss: () -> Unit) {
+internal fun TrailerDialog(result: TrailerResult, onPlay: (Trailer) -> Unit, onDismiss: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -125,7 +113,6 @@ internal fun TrailerDialog(result: TrailerResult, onPlay: (Trailer) -> Unit, onS
                 }
             }
         },
-        confirmButton = { if (!KidsMode.active) TextButton(onClick = onSearch) { Text("Auf YouTube suchen") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Schließen") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen") } }
     )
 }

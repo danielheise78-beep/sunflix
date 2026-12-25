@@ -31,12 +31,14 @@ object AutoAi {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** Was gerade läuft („info“ oder „xmas“), sonst null */
+    /** Was gerade läuft („info“, „xmas“ oder „subs“), sonst null */
     var running by mutableStateOf<String?>(null)
         private set
     var infoStatus by mutableStateOf("")
         private set
     var xmasStatus by mutableStateOf("")
+        private set
+    var subsStatus by mutableStateOf("")
         private set
     var open by mutableStateOf<List<OpenTitle>>(emptyList())
         private set
@@ -46,6 +48,9 @@ object AutoAi {
     fun setInfoEnabled(c: Context, v: Boolean) = prefs(c).edit { putBoolean("info", v) }
     fun xmasEnabled(c: Context) = prefs(c).getBoolean("xmas", true)
     fun setXmasEnabled(c: Context, v: Boolean) = prefs(c).edit { putBoolean("xmas", v) }
+
+    fun subsEnabled(c: Context) = prefs(c).getBoolean("subs", true)
+    fun setSubsEnabled(c: Context, v: Boolean) = prefs(c).edit { putBoolean("subs", v) }
 
     /** Beim App-Start: erledigt, was heute noch kein Gerät erledigt hat. */
     fun autoRun(context: Context, client: EmbyClient) {
@@ -59,17 +64,20 @@ object AutoAi {
             if (now - state.long("busy") < 10 * 60_000) return@launch
             if (infoEnabled(context) && now - state.long("infoLast") > DAY) info(context, client, state)
             if (xmasEnabled(context) && Christmas.isSeason() && now - state.long("xmasLast") > DAY) xmas(context, client, state)
+            if (subsEnabled(context) && now - state.long("subsLast") > DAY) subs(context, client, state)
         }
     }
 
     fun runInfo(context: Context, client: EmbyClient) { if (running == null) scope.launch { info(context, client, AutoState.load(context, client)) } }
     fun runXmas(context: Context, client: EmbyClient) { if (running == null) scope.launch { xmas(context, client, AutoState.load(context, client)) } }
 
+    fun runSubs(context: Context, client: EmbyClient) { if (running == null) scope.launch { subs(context, client, AutoState.load(context, client)) } }
+
     /** Letzten Stand für die Anzeige holen. */
     suspend fun refresh(context: Context, client: EmbyClient) { if (running == null) show(AutoState.load(context, client)) }
 
     private fun show(s: AutoState) {
-        infoStatus = s.text("infoStatus"); xmasStatus = s.text("xmasStatus")
+        infoStatus = s.text("infoStatus"); xmasStatus = s.text("xmasStatus"); subsStatus = s.text("subsStatus")
         open = s.tried().filter { !it.value.optBoolean("known") }.map { (id, o) -> OpenTitle(id, o.optString("name"), o.optString("type", "Movie"), o.optString("why")) }
             .sortedBy { it.name.lowercase() }
     }
@@ -168,6 +176,12 @@ object AutoAi {
         }.also { state.put("xmasStatus", it) }
     }
 
+    // ---------- 💬 Untertitel ----------
+
+    private suspend fun subs(context: Context, client: EmbyClient, state: AutoState) = job("subs", state, { subsStatus = it }) {
+        SubtitleFinder(client, state, { subsStatus = it }) { state.put("busy", System.currentTimeMillis().toString()); state.save(context, client) }.run()
+    }
+
     private suspend fun job(name: String, state: AutoState, status: (String) -> Unit, work: suspend () -> String) {
         if (running != null) return
         running = name
@@ -185,7 +199,7 @@ object AutoAi {
         }
         state.put("busy", "0")
         state.save(context, state.client)
-        show(state.also { if (name == "info") it.put("infoStatus", infoStatus) else it.put("xmasStatus", xmasStatus) })
+        show(state.also { when (name) { "info" -> it.put("infoStatus", infoStatus); "subs" -> it.put("subsStatus", subsStatus); else -> it.put("xmasStatus", xmasStatus) } })
         DataRefresh.bump()
     }
 }

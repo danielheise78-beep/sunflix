@@ -13,71 +13,62 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import com.example.sunflix.data.KidsMode
 import com.example.sunflix.data.Trailers
-import com.example.sunflix.data.YouTube
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Trailer in der App abspielen (Windows: im Browser). */
+/** Trailer in der App abspielen. Lässt sich einer nicht einbetten, kommt der nächste dran. */
 object TrailerPlayer {
-    fun play(context: Context, videoId: String, title: String) {
-        context.startActivity(Intent(context, TrailerActivity::class.java).putExtra("id", videoId).putExtra("title", title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    fun play(context: Context, videoIds: List<String>, title: String) {
+        context.startActivity(Intent(context, TrailerActivity::class.java).putExtra("ids", videoIds.toTypedArray()).putExtra("title", title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
 /**
  * YouTube-Trailer im offiziellen eingebetteten Player. Fernbedienung: OK = Pause, ◀ ▶ = 10 Sekunden, Zurück = schließen.
- * Erlaubt der Kanal das Einbetten nicht oder fehlt dem Gerät WebView, übernimmt die YouTube-App.
+ * Läuft immer in der App: Weder Webseite noch YouTube-App werden geöffnet, auch nicht über Links im Player.
  */
 class TrailerActivity : ComponentActivity() {
     private var web: WebView? = null
     private var ready = false
     private var left = false
-    private val videoId by lazy { intent.getStringExtra("id").orEmpty() }
+    private val ids by lazy { intent.getStringArrayExtra("ids").orEmpty().filter { Regex("[\\w-]{11}").matches(it) } }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enterFullscreen()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (!Regex("[\\w-]{11}").matches(videoId)) { finish(); return }
-        val view = try { WebView(this) } catch (e: Exception) { openYouTube(); return }
+        if (ids.isEmpty()) { finish(); return }
+        val view = try { WebView(this) } catch (e: Exception) { stop("Dieses Gerät kann keine Trailer anzeigen (Android System WebView fehlt)"); return }
         web = view
         view.setBackgroundColor(Color.BLACK)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
         view.webViewClient = object : WebViewClient() {
-            // Links im Player (Kanal, „Auf YouTube ansehen“) nicht in dieser Ansicht öffnen
-            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
-                if (request.hasGesture()) openYouTube()
-                return true
-            }
+            // Links im Player (Kanal, „Auf YouTube ansehen“) nirgends öffnen – der Trailer bleibt in der App
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame
             override fun onRenderProcessGone(v: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { web = null; finish(); return true }
         }
         view.addJavascriptInterface(Events(), "Sunflix")
         setContentView(view)
         // YouTube verlangt als Absender eine https-Adresse aus der App-Kennung, sonst Fehler 153
-        view.loadDataWithBaseURL("https://$packageName", page(videoId), "text/html", "UTF-8", null)
-        lifecycleScope.launch { delay(12_000); if (!ready) openYouTube() }
+        view.loadDataWithBaseURL("https://$packageName", page(ids), "text/html", "UTF-8", null)
+        lifecycleScope.launch { delay(15_000); if (!ready) stop("Der Trailer lädt nicht – Internet prüfen") }
     }
 
     inner class Events {
         @JavascriptInterface fun ready() = runOnUiThread { ready = true }
         @JavascriptInterface fun ended() = runOnUiThread { finish() }
-        @JavascriptInterface fun failed(code: Int) = runOnUiThread {
-            if (code == 100) Trailers.forget(this@TrailerActivity, videoId)      // gelöscht oder privat
-            openYouTube()
-        }
+        @JavascriptInterface fun blocked(id: String) = runOnUiThread { if (id in ids) Trailers.block(this@TrailerActivity, id) }
+        @JavascriptInterface fun none() = runOnUiThread { stop("Dieser Trailer lässt sich nicht einbetten") }
     }
 
-    private fun openYouTube() {
+    private fun stop(message: String) {
         if (left || isFinishing) return
         left = true
-        if (KidsMode.active) Toast.makeText(this, "Dieser Trailer lässt sich hier nicht abspielen", Toast.LENGTH_LONG).show()
-        else YouTube.open(this, videoId)
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         finish()
     }
 
@@ -104,15 +95,15 @@ class TrailerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun page(id: String) = """
+    private fun page(ids: List<String>) = """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:fixed;inset:0;width:100%;height:100%}</style></head>
         <body><div id="p"></div><script>
-        var player;
-        function onYouTubeIframeAPIReady(){player=new YT.Player('p',{width:'100%',height:'100%',videoId:'$id',
+        var ids=[${ids.joinToString(",") { "'$it'" }}],n=0,player;
+        function onYouTubeIframeAPIReady(){player=new YT.Player('p',{width:'100%',height:'100%',videoId:ids[0],
           playerVars:{autoplay:1,playsinline:1,fs:0,rel:0,hl:'de',iv_load_policy:3},
-          events:{onReady:function(e){Sunflix.ready();e.target.playVideo()},onError:function(e){Sunflix.failed(e.data)},
+          events:{onReady:function(e){Sunflix.ready();e.target.playVideo()},onError:function(){Sunflix.blocked(ids[n]);if(++n<ids.length)player.loadVideoById(ids[n]);else Sunflix.none()},
             onStateChange:function(e){if(e.data===0)Sunflix.ended()}}})}
         function toggle(){player.getPlayerState()===1?player.pauseVideo():player.playVideo()}
         function jump(s){player.seekTo(Math.max(0,player.getCurrentTime()+s),true)}

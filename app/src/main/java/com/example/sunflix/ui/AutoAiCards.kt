@@ -35,6 +35,32 @@ import com.example.sunflix.ui.theme.SunYellow
 @Composable
 fun AutoInfoCard(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
     if (!AdminState.isAdmin) return
+    Column(Modifier.fillMaxWidth()) {
+        InfoCard(client, onOpen)
+        SubtitleCard(client)
+    }
+}
+
+/** 💬 Fehlende deutsche Untertitel lädt die App über Emby nach. */
+@Composable
+private fun SubtitleCard(client: EmbyClient) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(NightSurface).padding(14.dp)) {
+        Text("💬 Deutsche Untertitel automatisch laden", fontWeight = FontWeight.Bold)
+        Text(
+            "Lädt für alle Filme und Folgen ohne deutsche Untertitel die passende Datei, neue Titel zuerst. " +
+                "Dafür muss in Emby ein Untertitel-Dienst eingerichtet sein, z. B. das Plugin „Open Subtitles“. Dessen Tageslimit gilt auch hier.",
+            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        var auto by remember { mutableStateOf(AutoAi.subsEnabled(context)) }
+        AutoSwitch("Täglich beim App-Start", auto) { auto = it; AutoAi.setSubsEnabled(context, it) }
+        AutoButton("💬 Jetzt laden", "subs") { AutoAi.runSubs(context, client) }
+        AutoStatus(AutoAi.subsStatus)
+    }
+}
+
+@Composable
+private fun InfoCard(client: EmbyClient, onOpen: (EmbyItem) -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(client) { AutoAi.refresh(context, client) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NightSurface).padding(14.dp)) {

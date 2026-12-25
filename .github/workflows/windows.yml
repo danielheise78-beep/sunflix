@@ -66,6 +66,13 @@ jobs:
           Copy-Item "$($src.FullName)/plugins" $dst -Recurse
           Get-ChildItem $dst | Select-Object Name
 
+      # Startet die Webansicht für Trailer wirklich? Sonst gibt es keine Veröffentlichung
+      - name: Trailer-Fenster prüfen
+        working-directory: windows
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./gradlew.bat trailerCheck --no-daemon
+
       - name: Bauen
         working-directory: windows
         shell: pwsh

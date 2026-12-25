@@ -19,6 +19,8 @@ dependencies {
     implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     // Eingebauter Player: libVLC über vlcj
     implementation("uk.co.caprica:vlcj:4.7.0")
+    // Trailer in der App: Webansicht über Microsoft Edge WebView2
+    implementation("org.eclipse.platform:org.eclipse.swt.win32.win32.x86_64:3.128.0") { isTransitive = false }
 }
 
 kotlin { jvmToolchain(21) }
@@ -42,6 +44,12 @@ val syncRes by tasks.registering(Sync::class) {
     from(rootDir.resolve("../app/src/main/res/raw/sunflix_intro.wav"))
     from(rootDir.resolve("../app/src/main/resources"))
     into(layout.buildDirectory.dir("generated/sharedRes"))
+}
+
+// Prüft im GitHub-Build, ob die Webansicht für Trailer unter Windows startet
+tasks.register<JavaExec>("trailerCheck") {
+    classpath = sourceSets.getByName("main").runtimeClasspath
+    mainClass.set("sunflix.TrailerCheck")
 }
 
 // BuildConfig wie bei Android – bewusst ohne Schlüssel, die Downloads sind öffentlich
