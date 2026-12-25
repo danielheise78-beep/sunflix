@@ -98,7 +98,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("cinemaVoice", false)
         set(v) = prefs.edit { putBoolean("cinemaVoice", v) }
 
-    /** Adresse des Sunflix-Servers (Docker). Leer = automatisch unter <Emby-Adresse>/sunflix suchen. */
+    /** Adresse des Sunflix-Servers (Docker). Leer = automatisch suchen, siehe [ServerPlugin.candidates]. */
     var sunflixServer: String
         get() = prefs.getString("sunflixServer", "") ?: ""
         set(v) = prefs.edit { putString("sunflixServer", v.trim().trimEnd('/')) }
@@ -198,7 +198,8 @@ class Settings(context: Context) {
     val aiActiveModel: String get() = if (aiProvider == "anthropic") anthropicModel else aiModel
 
     var aiModel: String
-        get() = prefs.getString("aiModel", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        // Das frühere Standardmodell bietet OpenRouter seit Dezember 2026 nicht mehr an
+        get() = currentModel(prefs.getString("aiModel", null))
         set(v) = prefs.edit { putString("aiModel", v.trim().ifBlank { DEFAULT_MODEL }) }
 
     fun sortFor(folderId: String): SortOption =
@@ -256,7 +257,9 @@ class Settings(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_MODEL = "google/gemini-2.5-flash"
+        const val DEFAULT_MODEL = "google/gemini-3.1-flash-lite"
+
+        internal fun currentModel(saved: String?): String = saved?.trim()?.takeUnless { it.isEmpty() || it == "google/gemini-2.5-flash" } ?: DEFAULT_MODEL
 
         val QUALITIES = listOf(
             -1 to "Automatisch (misst die Verbindung)",

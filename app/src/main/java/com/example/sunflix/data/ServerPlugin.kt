@@ -49,11 +49,8 @@ object ServerPlugin {
     /** Beim Start: ist das Plugin installiert und was ist eingerichtet? */
     suspend fun detect(c: EmbyClient, configured: String = "") {
         client = c
-        // 1) Eigener Sunflix-Server (Docker): eingetragene Adresse, sonst <Emby-Adresse>/sunflix
-        val candidates = listOfNotNull(configured.trim().trimEnd('/').ifBlank { null }?.let {
-            if (it.startsWith("http")) it else "https://$it"
-        }, "${c.origin}/sunflix").distinct()
-        for (cand in candidates) {
+        // 1) Eigener Sunflix-Server (Docker)
+        for (cand in candidates(configured, c.origin)) {
             val i = runCatching { parse(JSONObject(c.plugin("/Info", timeoutMs = 6_000, base = cand))) }.getOrNull()
             if (i != null && i.kind == "server") { base = cand; info = i; return }
         }
@@ -61,6 +58,16 @@ object ServerPlugin {
         base = null
         info = runCatching { parse(JSONObject(c.plugin("/Info"))) }.getOrNull()
     }
+
+    /**
+     * Wo der Sunflix-Server gesucht wird: eingetragene Adresse, dann server.sunflix.org, dann <Emby-Adresse>/sunflix.
+     * Die Abfrage schickt die Emby-Anmeldung mit – die feste Adresse gilt darum nur für Emby unter derselben Domain.
+     */
+    internal fun candidates(configured: String, embyOrigin: String): List<String> = listOfNotNull(
+        configured.trim().trimEnd('/').ifBlank { null }?.let { if (it.startsWith("http")) it else "https://$it" },
+        "https://server.sunflix.org".takeIf { runCatching { java.net.URI(embyOrigin).host }.getOrNull()?.lowercase()?.endsWith(".sunflix.org") == true },
+        "$embyOrigin/sunflix",
+    ).distinct()
 
     private fun parse(o: JSONObject) = Info(
         version = o.optString("Version"),
