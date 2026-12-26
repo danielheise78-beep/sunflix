@@ -18,7 +18,7 @@ PY
 COPY app ./app
 # Spricht die Stimme im fertigen Abbild wirklich? (nur amd64 – unter Emulation wäre das zu langsam)
 ARG TARGETARCH
-RUN if [ "$TARGETARCH" = "amd64" ]; then SUNFLIX_DATA=/tmp/probe python -c "from app import voice; assert len(voice._make('Probe.')) > 20000" && rm -rf /tmp/probe; fi
+RUN if [ "$TARGETARCH" = "amd64" ]; then SUNFLIX_DATA=/tmp/probe python -c "from app import voice; assert len(voice._make_local('Probe.', voice.config())) > 20000; import miniaudio" && rm -rf /tmp/probe; fi
 ARG VERSION=dev
 ENV SUNFLIX_VERSION=$VERSION
 VOLUME /config

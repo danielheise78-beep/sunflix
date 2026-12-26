@@ -169,8 +169,6 @@ async def save_settings(request: Request):
         if k in db.SECRETS:
             db.put(k, "")
     log.info("Einstellungen gespeichert")
-    if "voice_name" in body:
-        asyncio.create_task(voice.fetch_quietly(voice.config()["voice_name"]))
     return {"ok": True}
 
 
@@ -286,23 +284,26 @@ async def xmas_state(request: Request):
 @app.get("/api/admin/voice")
 async def voice_options(request: Request):
     web_user(request)
-    return {"available": voice.available(), "config": voice.config(), "depths": voice.DEPTHS, "tempos": voice.TEMPOS,
-            "voices": [{"id": k, "name": v[0], "ready": voice.ready(k)} for k, v in voice.VOICES.items()]}
+    return {"config": voice.config(), "cloud": voice.cloud_ready(), "depths": voice.DEPTHS, "tempos": voice.TEMPOS,
+            "styles": {k: v[0] for k, v in voice.STYLES.items()},
+            "voices": [{"id": k, "group": v[0], "name": v[1], "cloud": bool(v[2])} for k, v in voice.VOICES.items()]}
 
 
 @app.post("/api/admin/voice/preview")
 async def voice_preview(request: Request):
     """Hörprobe mit der Auswahl aus dem Formular, ohne sie zu speichern."""
-    web_user(request)
-    if not voice.available():
-        raise HTTPException(503, "Auf diesem Server ist keine Stimme installiert")
+    u = web_user(request)
     body = await request.json()
     text = voice.clean(str(body.get("text") or "")) or "Handys aus. Popcorn raus."
     try:
-        return {"audio": base64.b64encode(await voice.speak(text, body)).decode()}
+        return {"audio": base64.b64encode(await voice.preview(text, body, u)).decode()}
+    except voice.VoiceError as e:
+        raise HTTPException(502, str(e))
+    except httpx.TimeoutException:
+        raise HTTPException(504, "OpenRouter hat zu lange gebraucht – bitte nochmal versuchen")
     except Exception as e:
         log.warning("Hörprobe: %s", e)
-        raise HTTPException(502, "Die Stimme konnte nicht geladen oder gesprochen werden")
+        raise HTTPException(502, "Die Stimme konnte nicht sprechen, siehe Protokoll")
 
 
 @app.get("/api/admin/quality")
@@ -455,14 +456,14 @@ async def song_id(request: Request):
 @app.post("/Sunflix/Voice")
 async def voice_endpoint(request: Request):
     """🎙 Ansage für den Kino-Vorfilm als WAV (Base64)."""
-    await app_user(request)
+    u = await app_user(request)
     if not voice.available():
         return {"Error": "Auf diesem Server ist keine Stimme installiert"}
     text = voice.clean(str((await request.json()).get("Text") or ""))
     if not text:
         return {"Error": "Kein Text"}
     try:
-        return {"Audio": base64.b64encode(await voice.speak(text)).decode()}
+        return {"Audio": base64.b64encode(await voice.speak(text, u)).decode()}
     except Exception as e:
         log.error("Kinostimme: %s", e)
         return {"Error": "Die Ansage konnte nicht gesprochen werden"}

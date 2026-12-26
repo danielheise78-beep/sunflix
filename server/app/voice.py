@@ -1,7 +1,7 @@
-"""🎙 Kinostimme: spricht Ansagen mit freien deutschen Stimmen, auf Wunsch tiefer gestellt und mit Kinohall.
+"""🎙 Kinostimme für die Ansage vor dem Film.
 
-Nur Stimmen unter CC0, deren Sprecher sie ausdrücklich zur freien Nutzung gespendet haben.
-„Thorsten“ steckt im Abbild, die anderen lädt der Server bei der ersten Auswahl nach /config.
+Studiostimmen (Google, ElevenLabs, Microsoft) kommen über OpenRouter mit dem Schlüssel von „KI & Kosten“. Fertige
+Ansagen werden gespeichert, jede kostet also nur einmal. Klappt das nicht, spricht „Thorsten“ (CC0) direkt auf dem Server.
 """
 import asyncio
 import hashlib
@@ -9,51 +9,70 @@ import io
 import logging
 import os
 import re
-import threading
-import urllib.request
 import wave
 
-from . import db
+from . import db, services
 
 MODEL = os.environ.get("SUNFLIX_VOICE", "/srv/voice/thorsten.onnx")
 CACHE = os.path.join(db.DATA_DIR, "voice")
+SPEECH = "https://openrouter.ai/api/v1/audio/speech"
 MAX_TEXT = 300
 KEEP = 300                 # so viele fertige Ansagen bleiben gespeichert
-STYLE = "2"                # erhöhen, wenn sich der Klang ändert – sonst käme die alte Aufnahme aus dem Speicher
-MODELS = os.path.join(db.DATA_DIR, "voice-models")
-SOURCE = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/"
-# Datei → (Pfad, Prüfsumme Modell, Prüfsumme Beschreibung)
-FILES = {
-    "thorsten_emotional": ("thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx",
-                           "c1764e652266cd6dcebf1b95c61973df5970a5f5272e94b655ff1ddf9a99d1ff",
-                           "92895b9e99f7cfc13f4a9879da615c3d6e0baa4d660e26d7b685abdd27a6d1d3"),
-    "kerstin": ("kerstin/low/de_DE-kerstin-low.onnx",
-                "d352a7641892cebf2903859af94e9ba81a141110215fe3943bcda7f7da401b7a",
-                "56e708556b7b9b7a53c4f8957e021421e69f11a600962bba554cffbe72cf2d47"),
-}
-# Auswahl → (Name, Datei, Sprecher in der Datei)
+STYLE = "3"                # erhöhen, wenn sich der Klang ändert – sonst käme die alte Aufnahme aus dem Speicher
+
+GEMINI, ELEVEN, MAI = "google/gemini-3.8-flash-tts", "elevenlabs/eleven-v4", "microsoft/mai-voice-2.1"
+# US-Dollar je Zeichen bzw. bei Gemini je Sekunde Ton (rund 32 Token zu 9 $ je Million)
+PRICE = {GEMINI: 0.0003, ELEVEN: 0.00008, MAI: 0.000022}
+
+# Auswahl → (Gruppe, Name, Modell, Stimme)
+G, L, M = "Google (hört auf den Stil)", "ElevenLabs", "Microsoft"
 VOICES = {
-    "thorsten": ("Thorsten – klar (Mann)", "thorsten", None),
-    "amused": ("Thorsten – amüsiert", "thorsten_emotional", 0),
-    "angry": ("Thorsten – wütend", "thorsten_emotional", 1),
-    "disgusted": ("Thorsten – angewidert", "thorsten_emotional", 2),
-    "drunk": ("Thorsten – betrunken", "thorsten_emotional", 3),
-    "sleepy": ("Thorsten – müde", "thorsten_emotional", 5),
-    "surprised": ("Thorsten – überrascht", "thorsten_emotional", 6),
-    "whisper": ("Thorsten – flüsternd", "thorsten_emotional", 7),
-    "kerstin": ("Kerstin (Frau)", "kerstin", None),
+    "g-algenib": (G, "Algenib – rau und kratzig", GEMINI, "Algenib"),
+    "g-charon": (G, "Charon – Sprecher", GEMINI, "Charon"),
+    "g-orus": (G, "Orus – fest", GEMINI, "Orus"),
+    "g-alnilam": (G, "Alnilam – bestimmt", GEMINI, "Alnilam"),
+    "g-algieba": (G, "Algieba – weich", GEMINI, "Algieba"),
+    "g-enceladus": (G, "Enceladus – hauchig", GEMINI, "Enceladus"),
+    "g-fenrir": (G, "Fenrir – aufgeregt", GEMINI, "Fenrir"),
+    "g-gacrux": (G, "Gacrux – reif", GEMINI, "Gacrux"),
+    "g-sulafat": (G, "Sulafat – warm", GEMINI, "Sulafat"),
+    "e-brian": (L, "Brian", ELEVEN, "brian"),
+    "e-bill": (L, "Bill", ELEVEN, "bill"),
+    "e-adam": (L, "Adam", ELEVEN, "adam"),
+    "e-george": (L, "George", ELEVEN, "george"),
+    "e-daniel": (L, "Daniel", ELEVEN, "daniel"),
+    "e-callum": (L, "Callum", ELEVEN, "callum"),
+    "e-sarah": (L, "Sarah", ELEVEN, "sarah"),
+    "m-klaus": (M, "Klaus", MAI, "de-DE-Klaus:MAI-Voice-2.1"),
+    "m-grant": (M, "Grant", MAI, "de-DE-Grant:MAI-Voice-2.1"),
+    "m-mia": (M, "Mia", MAI, "de-DE-Mia:MAI-Voice-2.1"),
+    "thorsten": ("Ohne Internet, einfache Qualität", "Thorsten", None, None),
 }
-DEPTHS = {"1.0": "Normal", "0.92": "Etwas tiefer", "0.84": "Tief", "0.75": "Sehr tief"}   # kleiner = tiefer
-TEMPOS = {"1.0": "Normal", "1.12": "Ruhig", "1.3": "Langsam und dramatisch"}
+STYLES = {
+    "trailer": ("Kinotrailer", "Epic movie trailer narration: powerful, gravelly and dramatic, with weighty pauses."),
+    "cool": ("Lässig und trocken", "Dry, laconic and cool, rough and unhurried, with a slight smirk."),
+    "classic": ("Eleganter Kinosprecher", "Elegant cinema announcer: warm, calm and welcoming."),
+    "dark": ("Düster", "Dark, ominous and tense, almost whispered."),
+    "none": ("Neutral", ""),
+}
+DEPTHS = {"1.0": "Normal", "0.95": "Etwas tiefer", "0.9": "Tief", "0.84": "Sehr tief"}   # kleiner = tiefer
+TEMPOS = {"1.0": "Normal", "1.12": "Ruhig", "1.3": "Langsam"}
 
 log = logging.getLogger("sunflix.voice")
-_voice = (None, None)      # zuletzt benutzte Datei und geladenes Modell
-_loading: set[str] = set()
-_lock = threading.Lock()
+_local = None
+_busy = asyncio.Lock()
+
+
+class VoiceError(Exception):
+    pass
 
 
 def available() -> bool:
-    return os.path.exists(MODEL)
+    return os.path.exists(MODEL) or cloud_ready()
+
+
+def cloud_ready() -> bool:
+    return bool(db.get("openrouter_key").strip())
 
 
 def config(given: dict | None = None) -> dict:
@@ -61,116 +80,37 @@ def config(given: dict | None = None) -> dict:
     def pick(key, allowed, default):
         v = str((given or {}).get(key) or db.get(key))
         return v if v in allowed else default
-    return {"voice_name": pick("voice_name", VOICES, "thorsten"), "voice_depth": pick("voice_depth", DEPTHS, "0.75"),
-            "voice_tempo": pick("voice_tempo", TEMPOS, "1.12"), "voice_hall": pick("voice_hall", ("0", "1"), "1")}
-
-
-def _model_path(file: str) -> str:
-    return MODEL if file == "thorsten" else os.path.join(MODELS, file + ".onnx")
-
-
-def ready(name: str) -> bool:
-    return os.path.exists(_model_path(VOICES[name][1]))
-
-
-_fetch_lock = threading.Lock()
-
-
-def _fetch(name: str) -> None:
-    """Lädt die Stimme einmalig herunter und prüft sie."""
-    file = VOICES[name][1]
-    with _fetch_lock:
-        if ready(name):
-            return
-        path, model_sum, json_sum = FILES[file]
-        os.makedirs(MODELS, exist_ok=True)
-        target = _model_path(file)
-        # Beschreibung zuerst: Erst wenn das Modell daliegt, gilt die Stimme als vorhanden
-        for end, want in ((".json", json_sum), ("", model_sum)):
-            digest = hashlib.sha256()
-            with urllib.request.urlopen(SOURCE + path + end, timeout=60) as r, open(target + end + ".tmp", "wb") as f:
-                while chunk := r.read(1 << 20):
-                    digest.update(chunk)
-                    f.write(chunk)
-            if digest.hexdigest() != want:
-                os.remove(target + end + ".tmp")
-                raise RuntimeError("Prüfsumme der Stimme stimmt nicht")
-            os.replace(target + end + ".tmp", target + end)
-        log.info("Stimme geladen: %s", VOICES[name][0])
-
-
-async def fetch(name: str) -> None:
-    if not ready(name):
-        await asyncio.to_thread(_fetch, name)
-
-
-async def fetch_quietly(name: str) -> None:
-    if name in _loading:
-        return
-    _loading.add(name)
-    try:
-        await fetch(name)
-    except Exception as e:
-        log.warning("Stimme %s nicht geladen: %s", VOICES[name][0], e)
-    finally:
-        _loading.discard(name)
+    return {"voice_name": pick("voice_name", VOICES, "g-algenib" if cloud_ready() else "thorsten"),
+            "voice_style": pick("voice_style", STYLES, "trailer"), "voice_depth": pick("voice_depth", DEPTHS, "1.0"),
+            "voice_tempo": pick("voice_tempo", TEMPOS, "1.0"), "voice_hall": pick("voice_hall", ("0", "1"), "1")}
 
 
 def clean(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f<>{}\[\]|]", " ", text or "")).strip()[:MAX_TEXT]
 
 
-def _smooth_band(np, x, rate, low, high, gain):
-    """Hebt oder senkt einen Frequenzbereich mit weichen Rändern."""
-    spec = np.fft.rfft(x)
-    f = np.fft.rfftfreq(len(x), 1 / rate)
-    edge = 1 / (1 + np.exp(-(f - low) / (low * 0.12 + 1))) * (1 / (1 + np.exp((f - high) / (high * 0.12))))
-    return np.fft.irfft(spec * (1 + (gain - 1) * edge), len(x))
+# ---------- Klang ----------
 
-
-def _cinema(np, x, rate, hall_on=True):
-    x = _smooth_band(np, x, rate, 85, 230, 1.7)          # Brustton
-    x = _smooth_band(np, x, rate, 5200, 11000, 0.65)     # weniger Schärfe
-    x = x / max(1e-6, np.abs(x).max())
-    x = np.tanh(x * 2.2) / np.tanh(2.2)                  # etwas Rauheit, gleichmäßig laut
-    if not hall_on:
-        return x * 0.92
-    # Dezenter Saalhall: abklingendes, gedämpftes Rauschen
-    n = int(rate * 1.1)
-    rng = np.random.default_rng(7)
-    ir = rng.standard_normal(n) * np.exp(-np.arange(n) / (rate * 0.24))
-    ir = np.convolve(ir, np.ones(6) / 6, "same")
-    ir[: int(rate * 0.022)] = 0
-    ir /= np.sqrt((ir ** 2).sum())
-    size = 1 << (len(x) + n).bit_length()
-    hall = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size)[: len(x) + n]
-    out = np.pad(x, (0, n)) + 0.16 * hall
-    fade = int(rate * 0.25)
-    out[-fade:] *= np.linspace(1, 0, fade)
-    return out / max(1e-6, np.abs(out).max()) * 0.92
-
-
-def _make(text: str, c: dict | None = None) -> bytes:
-    global _voice
+def _finish(x, rate: int, c: dict, boost: bool) -> bytes:
     import numpy as np
-    from piper_tts import PiperVoice, SynthesisConfig
-    c = c or config()
-    _, file, speaker = VOICES[c["voice_name"]]
-    if _voice[0] != file:
-        _voice = (file, PiperVoice.load(_model_path(file)))
-    deep, tempo = float(c["voice_depth"]), float(c["voice_tempo"])
-    # Langsamer abgespielt klingt eine Aufnahme tiefer; damit das Tempo stimmt, vorher entsprechend schneller sprechen
-    cfg = SynthesisConfig(speaker_id=speaker, length_scale=tempo * deep, noise_scale=0.6, noise_w_scale=0.7)
-    parts, rate = [], 22050
-    for sentence in re.split(r"(?<=[.!?…])\s+", text):
-        for chunk in _voice[1].synthesize(sentence, cfg):
-            rate = chunk.sample_rate
-            parts.append(chunk.audio_float_array.astype(np.float64))
-        parts.append(np.zeros(int(rate * 0.3 * tempo * deep)))  # Kunstpause
-    x = np.concatenate(parts)
-    if deep < 1:
+    deep = float(c["voice_depth"])
+    if deep < 1:                                             # langsamer abgespielt = tiefer
         x = np.interp(np.arange(0, len(x) - 1, deep), np.arange(len(x)), x)
-    pcm = (_cinema(np, x, rate, c["voice_hall"] == "1") * 32767).astype("<i2").tobytes()
+    x = x / max(1e-6, np.abs(x).max())
+    if boost:
+        x = np.tanh(x * 1.8) / np.tanh(1.8)                  # gleichmäßiger laut
+    if c["voice_hall"] == "1":                               # dezenter Saalhall: abklingendes, gedämpftes Rauschen
+        n = int(rate * 1.1)
+        ir = np.random.default_rng(7).standard_normal(n) * np.exp(-np.arange(n) / (rate * 0.24))
+        ir = np.convolve(ir, np.ones(6) / 6, "same")
+        ir[: int(rate * 0.022)] = 0
+        ir /= np.sqrt((ir ** 2).sum())
+        size = 1 << (len(x) + n).bit_length()
+        hall = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size)[: len(x) + n]
+        x = np.pad(x, (0, n)) + 0.13 * hall
+        fade = int(rate * 0.25)
+        x[-fade:] *= np.linspace(1, 0, fade)
+    pcm = (x / max(1e-6, np.abs(x).max()) * 0.92 * 32767).astype("<i2").tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -180,32 +120,127 @@ def _make(text: str, c: dict | None = None) -> bytes:
     return buf.getvalue()
 
 
-def _speak(text: str, c: dict) -> bytes:
-    path = os.path.join(CACHE, hashlib.sha256(f"{STYLE}|{sorted(c.items())}|{text}".encode()).hexdigest()[:32] + ".wav")
-    with _lock:  # immer nur eine Ansage gleichzeitig rechnen
-        if os.path.exists(path):
-            os.utime(path)
-            with open(path, "rb") as f:
-                return f.read()
-        data = _make(text, c)
+# ---------- Stimme auf dem Server ----------
+
+def _make_local(text: str, c: dict) -> bytes:
+    global _local
+    import numpy as np
+    from piper_tts import PiperVoice, SynthesisConfig
+    if _local is None:
+        _local = PiperVoice.load(MODEL)
+    tempo, deep = float(c["voice_tempo"]), float(c["voice_depth"])
+    parts, rate = [], 22050
+    for sentence in re.split(r"(?<=[.!?…])\s+", text):
+        for chunk in _local.synthesize(sentence, SynthesisConfig(length_scale=tempo * deep)):
+            rate = chunk.sample_rate
+            parts.append(chunk.audio_float_array.astype(np.float64))
+        parts.append(np.zeros(int(rate * 0.3 * tempo * deep)))
+    return _finish(np.concatenate(parts), rate, c, True)
+
+
+# ---------- Studiostimmen über OpenRouter ----------
+
+def _decode(data: bytes, c: dict) -> tuple[bytes, float]:
+    import miniaudio
+    import numpy as np
+    d = miniaudio.decode(data, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
+    x = np.asarray(d.samples, dtype=np.float64) / 32768
+    if len(x) < 2400:
+        raise VoiceError("Es kam kein Ton zurück")
+    return _finish(x, 24000, c, False), len(x) / 24000
+
+
+async def _make_cloud(text: str, c: dict, user: dict, timeout: float) -> bytes:
+    if not cloud_ready():
+        raise VoiceError("Unter „KI & Kosten“ ist kein OpenRouter-Schlüssel eingetragen")
+    limit = db.num("ai_monthly_limit")
+    if limit > 0 and db.month_cost() >= limit:
+        raise VoiceError(f"Monatslimit für die KI erreicht ({limit:.2f} $)")
+    _, label, model, name = VOICES[c["voice_name"]]
+    tempo = float(c["voice_tempo"])
+    req = {"model": model, "input": text, "voice": name, "response_format": "wav" if model == GEMINI else "mp3"}
+    if model == GEMINI:
+        pace = {"1.12": " Calm, steady pace.", "1.3": " Very slow pace."}.get(c["voice_tempo"], "")
+        if how := (STYLES[c["voice_style"]][1] + pace).strip():
+            req["instructions"] = how
+    elif model == MAI and tempo != 1:
+        req["speed"] = round(1 / tempo, 2)
+    r = await services.client().post(SPEECH, json=req, timeout=timeout, headers={
+        "Authorization": "Bearer " + db.get("openrouter_key").strip(), "HTTP-Referer": "https://sunflix.local", "X-Title": "Sunflix"})
+    if r.status_code // 100 != 2:
         try:
-            os.makedirs(CACHE, exist_ok=True)
-            with open(path + ".tmp", "wb") as f:
-                f.write(data)
-            os.replace(path + ".tmp", path)
-            files = sorted((os.path.join(CACHE, n) for n in os.listdir(CACHE) if n.endswith(".wav")), key=os.path.getmtime)
-            for old in files[:-KEEP]:
-                os.remove(old)
-        except OSError as e:
-            log.warning("Ansage nicht gespeichert: %s", e)
+            msg = str((r.json().get("error") or {}).get("message") or "")[:200]
+        except Exception:
+            msg = ""
+        raise VoiceError({401: "OpenRouter-Schlüssel ungültig", 402: "OpenRouter-Guthaben aufgebraucht",
+                          429: "Zu viele Anfragen – kurz warten"}.get(r.status_code, f"OpenRouter-Fehler {r.status_code}: {msg}"))
+    try:
+        data, seconds = await asyncio.to_thread(_decode, r.content, c)
+    except VoiceError:
+        raise
+    except Exception as e:
+        log.warning("Ton nicht lesbar (%s, %d Bytes): %s", r.headers.get("content-type"), len(r.content), e)
+        raise VoiceError("Der Ton von OpenRouter ist nicht lesbar")
+    cost = PRICE[model] * (seconds if model == GEMINI else len(text))
+    db.log_ai(user["name"], user["id"], model, {}, cost, True, preview="🎙 " + text)
+    return data
+
+
+# ---------- Speicher ----------
+
+def _path(text: str, c: dict) -> str:
+    return os.path.join(CACHE, hashlib.sha256(f"{STYLE}|{sorted(c.items())}|{text}".encode()).hexdigest()[:32] + ".wav")
+
+
+def _load(path: str) -> bytes | None:
+    try:
+        os.utime(path)
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _store(path: str, data: bytes) -> None:
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        with open(path + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(path + ".tmp", path)
+        files = sorted((os.path.join(CACHE, n) for n in os.listdir(CACHE) if n.endswith(".wav")), key=os.path.getmtime)
+        for old in files[:-KEEP]:
+            os.remove(old)
+    except OSError as e:
+        log.warning("Ansage nicht gespeichert: %s", e)
+
+
+async def _speak(text: str, c: dict, user: dict, timeout: float) -> bytes:
+    path = _path(text, c)
+    async with _busy:                                        # dieselbe Ansage nie doppelt bezahlen
+        if data := _load(path):
+            return data
+        if VOICES[c["voice_name"]][2]:
+            data = await _make_cloud(text, c, user, timeout)
+        elif os.path.exists(MODEL):
+            data = await asyncio.to_thread(_make_local, text, c)
+        else:
+            raise VoiceError("Auf diesem Server ist keine Stimme installiert")
+        _store(path, data)
         return data
 
 
-async def speak(text: str, given: dict | None = None) -> bytes:
-    c = config(given)
-    if given is not None:
-        await fetch(c["voice_name"])            # Hörprobe: auf den Download warten
-    elif not ready(c["voice_name"]):
-        asyncio.create_task(fetch_quietly(c["voice_name"]))
-        c["voice_name"] = "thorsten"            # der Film soll nicht auf den Download warten
-    return await asyncio.to_thread(_speak, text, c)
+async def preview(text: str, given: dict, user: dict) -> bytes:
+    """Hörprobe: Fehler werden angezeigt statt überspielt."""
+    return await _speak(text, config(given), user, 60)
+
+
+async def speak(text: str, user: dict) -> bytes:
+    """Ansage für die App: Fällt die Studiostimme aus, spricht der Server selbst."""
+    c = config()
+    try:
+        return await _speak(text, c, user, 14)
+    except Exception as e:
+        if c["voice_name"] == "thorsten" or not os.path.exists(MODEL):
+            raise
+        log.warning("Studiostimme nicht erreichbar, nehme Thorsten: %s", e or type(e).__name__)
+        return await _speak(text, c | {"voice_name": "thorsten"}, user, 14)

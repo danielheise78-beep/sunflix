@@ -234,21 +234,31 @@ async function history(main) {
 async function voicePage(main) {
   const v = await api('api/admin/voice');
   const s = v.config;
+  const groups = [...new Set(v.voices.map(x => x.group))];
   main.innerHTML = `<h1>Kinostimme</h1><p class="sub">Die Stimme der Ansage vor dem Film (Kino-Vorfilm auf Handy und Fernseher).</p>
     <div class="card"><h2>🎙 Stimme</h2>
-      ${v.available ? '' : '<div class="hint" style="color:var(--warn)">⚠ In diesem Server-Abbild ist keine Stimme installiert.</div>'}
-      ${field(['voice_name', 'Stimme', 'select', v.voices.map(x => [x.id, esc(x.name) + (x.ready ? '' : ' · wird beim ersten Mal geladen')])], s)}
-      <div class="row"><div>${field(['voice_depth', 'Tiefe', 'select', Object.entries(v.depths).sort((a, b) => b[0] - a[0])], s)}</div>
-        <div>${field(['voice_tempo', 'Tempo', 'select', Object.entries(v.tempos).sort((a, b) => a[0] - b[0])], s)}</div></div>
+      ${v.cloud ? '' : '<div class="hint" style="color:var(--warn)">⚠ Für die Studiostimmen fehlt der OpenRouter-Schlüssel (KI & Kosten).</div>'}
+      <label>Stimme</label><select data-k="voice_name">${groups.map(g => `<optgroup label="${esc(g)}">${v.voices.filter(x => x.group === g)
+        .map(x => `<option value="${x.id}" ${s.voice_name === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select>
+      <div class="row"><div id="styleBox">${field(['voice_style', 'Stil', 'select', Object.entries(v.styles)], s)}</div>
+        <div id="tempoBox">${field(['voice_tempo', 'Tempo', 'select', Object.entries(v.tempos).sort((a, b) => a[0] - b[0])], s)}</div></div>
+      ${field(['voice_depth', 'Tiefe nachträglich', 'select', Object.entries(v.depths).sort((a, b) => b[0] - a[0])], s)}
+      <div class="hint">„Normal“ klingt am natürlichsten.</div>
       ${field(['voice_hall', 'Kinohall', 'switch'], s)}
       <label>Text für die Hörprobe</label><input id="vt" maxlength="300" value="Handys aus. Popcorn raus. Heute Abend: Dune. Anschnallen, es geht los.">
-      <div class="hint">Eine neue Stimme wird einmalig geladen (60 bis 80 MB), das dauert ein paar Sekunden.</div>
-      ${saveBar(main, `<button class="btn ghost" id="play" ${v.available ? '' : 'disabled'}>🔊 Probe hören</button>`)}
+      ${saveBar(main, '<button class="btn ghost" id="play">🔊 Probe hören</button>')}
       <div class="err" id="ve"></div>
     </div>
-    <div class="card"><div class="hint">Alle Stimmen sind frei nutzbar (CC0) und laufen nur auf diesem Server.
+    <div class="card"><div class="hint">Studiostimmen laufen über OpenRouter und kosten je neue Ansage weit unter 1 Cent; gespeicherte Ansagen kosten nichts mehr.
+      Übertragen wird nur der Ansagetext mit dem Filmtitel. Das Monatslimit von „KI & Kosten“ gilt auch hier. Ist OpenRouter nicht erreichbar, spricht Thorsten.<br><br>
       Einschalten in der App: Einstellungen → Wiedergabe → Kino-Vorfilm → Gesprochene Ansage.</div></div>`;
   wireSave(main);
+  const sel = $('[data-k=voice_name]', main);
+  const fit = () => {  // nur zeigen, was die gewählte Stimme auch kann
+    $('#styleBox').style.visibility = sel.value.startsWith('g-') ? '' : 'hidden';
+    $('#tempoBox').style.visibility = sel.value.startsWith('e-') ? 'hidden' : '';
+  };
+  sel.onchange = fit; fit();
   let audio = null;
   $('#play').onclick = async () => {
     const b = $('#play');
@@ -259,8 +269,6 @@ async function voicePage(main) {
       if (!b.isConnected) return;
       audio = new Audio('data:audio/wav;base64,' + r.audio);
       await audio.play();
-      const o = $('[data-k=voice_name]', main).selectedOptions[0];
-      o.textContent = o.textContent.replace(' · wird beim ersten Mal geladen', '');
     } catch (e) { if ($('#ve')) $('#ve').textContent = e.message; }
     b.disabled = false; b.textContent = '🔊 Probe hören';
   };
