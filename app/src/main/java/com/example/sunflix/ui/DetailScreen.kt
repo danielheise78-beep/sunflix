@@ -158,6 +158,7 @@ private fun DetailContent(
                 MoreButton(more) { more = !more }
             }
             MorePanel(more) {
+                if (!item.isFolder || item.isDiscFolder) WatchedButton(client, base)
                 DownloadSection(client, item)
                 if (isVideo) PillButton("📑 Kapitel", { chaptersOpen = true })
                 if (onSceneSearch != null && (item.type == "Movie" || item.type == "Episode" || item.type == "Video"))

@@ -3,6 +3,7 @@ package com.example.sunflix.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -114,12 +115,17 @@ fun SeriesScreen(
                     if (episodes is Load.Loading) item { LoadView(episodes) {} }
                     if (list.isNotEmpty()) item {
                         val seen = remember(list) { list.count { it.played } }
-                        Text(
-                            "${list.size} Folgen · $seen gesehen",
+                        Row(
                             Modifier.padding(horizontal = if (wide) 40.dp else 16.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                "${list.size} Folgen · $seen gesehen",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            WatchedButton(client, s, list, if (season == 0) "Specials" else "Staffel $season")
+                        }
                     }
                     items(list, key = { it.id }) { ep -> EpisodeRow(client, ep, highlight = ep.id == next?.id, onOpen = { onEpisode(ep) }) }
                     if (actors.isNotEmpty()) item {
@@ -193,6 +199,7 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
         }
         if (mapOpen) FilmMapDialog(client, s.id, s.name) { mapOpen = false }
         MorePanel(more) {
+            WatchedButton(client, s, all)
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })
@@ -247,6 +254,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
     val tv = isTvDevice()
     val wide = isWideLayout()
     val back = rememberReturnFocus("folge", ep.id)
+    var menu by remember(ep.id) { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -261,7 +269,8 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
             )
             .tvFocus(RoundedCornerShape(12.dp))
             .then(back.modifier)
-            .clickable { back.mark(); onOpen() }
+            .onLongOk { menu = true }
+            .combinedClickable(onLongClick = { menu = true }) { back.mark(); onOpen() }
             .padding(8.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -272,6 +281,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
+            QuickMenu(ep, client, expanded = menu, onDismiss = { menu = false }, onOpen = { back.mark(); onOpen() })
             val maxH = if (tv) 480 else 300
             val img = ep.primaryTag?.let { client.imageUrl(ep.id, it, maxHeight = maxH) }
                 ?: ep.backdropImage?.let { (t, id, tag) -> client.imageUrl(id, tag, t, maxHeight = maxH) }
@@ -282,7 +292,7 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
                     .then(if (!tv) Modifier.clickable { Playback.play(context, client, ep, ep.startMs) } else Modifier),
                 contentAlignment = Alignment.Center
             ) { Text("▶", color = Color.White) }
-            if (ep.played) Box(
+            if (ep.played && tv) Box(
                 Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(SunYellow),
                 contentAlignment = Alignment.Center
             ) { Text("✓", color = Color.Black, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
@@ -308,5 +318,6 @@ private fun EpisodeRow(client: EmbyClient, ep: EmbyItem, highlight: Boolean, onO
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (!tv) WatchedCheck(client, ep)
     }
 }
