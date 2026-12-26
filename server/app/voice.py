@@ -18,7 +18,7 @@ CACHE = os.path.join(db.DATA_DIR, "voice")
 MAX_TEXT = 300
 KEEP = 300                 # so viele fertige Ansagen bleiben gespeichert
 STYLE = "1"                # erhöhen, wenn sich der Klang ändert – sonst käme die alte Aufnahme aus dem Speicher
-DEEP = 0.84                # 1.0 = normale Stimme, kleiner = tiefer
+DEEP = 0.75                # 1.0 = normale Stimme, kleiner = tiefer
 
 log = logging.getLogger("sunflix.voice")
 _voice = None
