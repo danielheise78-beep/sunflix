@@ -81,7 +81,15 @@ def web_user(request: Request) -> dict:
 
 # ---------- Weboberfläche ----------
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class _Static(StaticFiles):
+    """Nach einem Update soll der Browser nicht die alte Oberfläche zeigen: immer kurz nachfragen (304)."""
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", _Static(directory=STATIC), name="static")
 
 
 @app.get("/")
