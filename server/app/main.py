@@ -169,6 +169,8 @@ async def save_settings(request: Request):
         if k in db.SECRETS:
             db.put(k, "")
     log.info("Einstellungen gespeichert")
+    if "voice_name" in body:
+        asyncio.create_task(voice.fetch_quietly(voice.config()["voice_name"]))
     return {"ok": True}
 
 
@@ -279,6 +281,28 @@ async def xmas_run(request: Request):
 async def xmas_state(request: Request):
     web_user(request)
     return {"running": christmas.running, "status": db.get("xmas_status"), "last": db.num("xmas_last")}
+
+
+@app.get("/api/admin/voice")
+async def voice_options(request: Request):
+    web_user(request)
+    return {"available": voice.available(), "config": voice.config(), "depths": voice.DEPTHS, "tempos": voice.TEMPOS,
+            "voices": [{"id": k, "name": v[0], "ready": voice.ready(k)} for k, v in voice.VOICES.items()]}
+
+
+@app.post("/api/admin/voice/preview")
+async def voice_preview(request: Request):
+    """Hörprobe mit der Auswahl aus dem Formular, ohne sie zu speichern."""
+    web_user(request)
+    if not voice.available():
+        raise HTTPException(503, "Auf diesem Server ist keine Stimme installiert")
+    body = await request.json()
+    text = voice.clean(str(body.get("text") or "")) or "Handys aus. Popcorn raus."
+    try:
+        return {"audio": base64.b64encode(await voice.speak(text, body)).decode()}
+    except Exception as e:
+        log.warning("Hörprobe: %s", e)
+        raise HTTPException(502, "Die Stimme konnte nicht geladen oder gesprochen werden")
 
 
 @app.get("/api/admin/quality")

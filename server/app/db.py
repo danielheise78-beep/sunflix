@@ -59,6 +59,10 @@ DEFAULTS = {
     "youtube_key": "",
     "youtube_channels": "",
     "youtube_for_all": "1",
+    "voice_name": "thorsten",       # Stimme der Kino-Ansage, siehe voice.py
+    "voice_depth": "0.75",
+    "voice_tempo": "1.12",
+    "voice_hall": "1",
     "xmas_enabled": "0",
     "xmas_target": "50",
     "xmas_rating": "6.0",

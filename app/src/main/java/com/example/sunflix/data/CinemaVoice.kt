@@ -24,13 +24,14 @@ object CinemaVoice {
         val dir = File(context.cacheDir, "voice").apply { mkdirs() }
         val name = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
         val file = File(dir, "$name.wav")
-        if (file.length() > 1000) return@withContext file
+        // Immer zuerst den Server fragen (er merkt sich fertige Ansagen): So gilt eine neu gewählte Stimme sofort
         runCatching {
             val audio = ServerPlugin.voiceBlocking(text)
             val tmp = File(dir, "$name.tmp").apply { writeBytes(audio) }
+            file.delete()
             if (!tmp.renameTo(file)) return@runCatching null
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(20)?.forEach { it.delete() }
             file
-        }.getOrNull()
+        }.getOrNull() ?: file.takeIf { it.length() > 1000 }
     }
 }

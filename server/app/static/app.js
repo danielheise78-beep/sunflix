@@ -26,6 +26,7 @@ const PAGES = [
   ['settings', '🔑', 'Dienste & Schlüssel'],
   ['ai', '🤖', 'KI & Kosten'],
   ['history', '🕘', 'Verlauf'],
+  ['voice', '🎙', 'Kinostimme'],
   ['auto', '🎄', 'Automatik'],
   ['quality', '🩺', 'Qualität'],
   ['logs', '📜', 'Protokoll'],
@@ -52,7 +53,7 @@ function render() {
     </div>`;
   app.querySelectorAll('nav button').forEach(b => b.onclick = () => { state.page = b.dataset.p; render(); });
   $('#logout').onclick = async e => { e.preventDefault(); await api('api/logout', { body: {} }); state.user = null; render(); };
-  ({ overview, settings, ai: aiPage, history, auto, quality: qualityPage, logs })[state.page]($('#main'));
+  ({ overview, settings, ai: aiPage, history, voice: voicePage, auto, quality: qualityPage, logs })[state.page]($('#main'));
 }
 
 // ---------- Erster Start / Anmeldung ----------
@@ -226,6 +227,43 @@ async function history(main) {
       ${h.requests.map(r => `<tr><td>${when(r.ts)}</td><td>${esc(r.user)}</td><td>${esc(r.title || r.path)}</td><td class="num">${r.status >= 200 && r.status < 300 ? '✓' : esc(r.status)}</td></tr>`).join('')}</table>` : '<div class="hint">Noch keine</div>'}</div>
     <div class="card"><h2>🤖 KI-Anfragen</h2>${h.ai.length ? `<table><tr><th>Zeit</th><th>Benutzer</th><th>Frage</th><th class="num">Kosten</th></tr>
       ${h.ai.map(a => `<tr><td>${when(a.ts)}</td><td>${esc(a.user)}</td><td>${a.ok ? '' : '⚠ '}${esc(a.preview || '')}${a.error ? `<div class="hint" style="color:var(--err)">${esc(a.error)}</div>` : ''}</td><td class="num">${money(a.cost)}</td></tr>`).join('')}</table>` : '<div class="hint">Noch keine</div>'}</div>`;
+}
+
+// ---------- Kinostimme ----------
+
+async function voicePage(main) {
+  const v = await api('api/admin/voice');
+  const s = v.config;
+  main.innerHTML = `<h1>Kinostimme</h1><p class="sub">Die Stimme der Ansage vor dem Film (Kino-Vorfilm auf Handy und Fernseher).</p>
+    <div class="card"><h2>🎙 Stimme</h2>
+      ${v.available ? '' : '<div class="hint" style="color:var(--warn)">⚠ In diesem Server-Abbild ist keine Stimme installiert.</div>'}
+      ${field(['voice_name', 'Stimme', 'select', v.voices.map(x => [x.id, esc(x.name) + (x.ready ? '' : ' · wird beim ersten Mal geladen')])], s)}
+      <div class="row"><div>${field(['voice_depth', 'Tiefe', 'select', Object.entries(v.depths).sort((a, b) => b[0] - a[0])], s)}</div>
+        <div>${field(['voice_tempo', 'Tempo', 'select', Object.entries(v.tempos).sort((a, b) => a[0] - b[0])], s)}</div></div>
+      ${field(['voice_hall', 'Kinohall', 'switch'], s)}
+      <label>Text für die Hörprobe</label><input id="vt" maxlength="300" value="Handys aus. Popcorn raus. Heute Abend: Dune. Anschnallen, es geht los.">
+      <div class="hint">Eine neue Stimme wird einmalig geladen (60 bis 80 MB), das dauert ein paar Sekunden.</div>
+      ${saveBar(main, `<button class="btn ghost" id="play" ${v.available ? '' : 'disabled'}>🔊 Probe hören</button>`)}
+      <div class="err" id="ve"></div>
+    </div>
+    <div class="card"><div class="hint">Alle Stimmen sind frei nutzbar (CC0) und laufen nur auf diesem Server.
+      Einschalten in der App: Einstellungen → Wiedergabe → Kino-Vorfilm → Gesprochene Ansage.</div></div>`;
+  wireSave(main);
+  let audio = null;
+  $('#play').onclick = async () => {
+    const b = $('#play');
+    if (audio) audio.pause();
+    b.disabled = true; b.textContent = 'Lädt …'; $('#ve').textContent = '';
+    try {
+      const r = await api('api/admin/voice/preview', { body: { ...collect(main), text: $('#vt').value } });
+      if (!b.isConnected) return;
+      audio = new Audio('data:audio/wav;base64,' + r.audio);
+      await audio.play();
+      const o = $('[data-k=voice_name]', main).selectedOptions[0];
+      o.textContent = o.textContent.replace(' · wird beim ersten Mal geladen', '');
+    } catch (e) { if ($('#ve')) $('#ve').textContent = e.message; }
+    b.disabled = false; b.textContent = '🔊 Probe hören';
+  };
 }
 
 // ---------- Automatik ----------
