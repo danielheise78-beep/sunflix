@@ -50,8 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import com.example.sunflix.data.CinemaVoice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,6 +87,7 @@ class CinemaIntroActivity : ComponentActivity() {
     private val ttsReady = CompletableDeferred<Boolean>()
     private val ttsDone = CompletableDeferred<Unit>()
     private var gong: AudioTrack? = null
+    private var clip: android.media.MediaPlayer? = null
     private var started = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +96,9 @@ class CinemaIntroActivity : ComponentActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         val year = intent.getIntExtra(EXTRA_YEAR, 0).takeIf { it > 0 }
         val voiceEnabled = com.example.sunflix.data.Settings(this).cinemaVoice
+        val speech = CinemaVoice.text(title)
+        // Kinostimme vom Server schon während des Gongs holen; klappt das nicht, spricht die Systemstimme
+        val recording = lifecycleScope.async { if (voiceEnabled) CinemaVoice.file(this@CinemaIntroActivity, speech) else null }
 
         if (voiceEnabled) {
             tts = TextToSpeech(this) { status ->
@@ -103,7 +110,7 @@ class CinemaIntroActivity : ComponentActivity() {
                                 ?.maxByOrNull { it.quality }?.let { t.voice = it }
                         }
                         t.setSpeechRate(0.90f)
-                        t.setPitch(0.92f)
+                        t.setPitch(0.80f)
                         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) {}
                             override fun onDone(utteranceId: String?) { ttsDone.complete(Unit) }
@@ -135,10 +142,10 @@ class CinemaIntroActivity : ComponentActivity() {
                 launch { textAlpha.animateTo(1f, tween(1500, easing = FastOutSlowInEasing)) }
                 delay(1400)
 
-                val spoke = if (voiceEnabled) {
+                val spoke = if (voiceEnabled && withTimeoutOrNull(6000L) { recording.await() }?.let { playRecording(it) } == true) true
+                else if (voiceEnabled) {
                     val ready = withTimeoutOrNull(2000L) { ttsReady.await() } == true
                     if (ready) {
-                        val speech = "Willkommen im Sunflix Kino. Heute zeigen wir: $title. Bitte schalten Sie Ihre Handys stumm. Wir wünschen gute Unterhaltung!"
                         tts?.speak(speech, TextToSpeech.QUEUE_FLUSH, null, "intro") == TextToSpeech.SUCCESS
                     } else false
                 } else false
@@ -451,9 +458,26 @@ class CinemaIntroActivity : ComponentActivity() {
         }
     }
 
+    /** Spielt die Kinostimme ab; das Ende meldet [ttsDone] wie bei der Systemstimme. */
+    private fun playRecording(file: java.io.File): Boolean {
+        if (started || isDestroyed) return false
+        return runCatching {
+            val p = android.media.MediaPlayer()
+            clip = p
+            p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            p.setOnCompletionListener { ttsDone.complete(Unit) }
+            p.setOnErrorListener { _, _, _ -> ttsDone.complete(Unit); true }
+            p.setDataSource(file.path)
+            p.prepare()
+            p.start()
+        }.onFailure { clip?.release(); clip = null; file.delete() }.isSuccess
+    }
+
     private fun startFilm() {
         if (started) return
         started = true
+        runCatching { clip?.stop() }
+        runCatching { tts?.stop() }
         val next: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_NEXT, Intent::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_NEXT)
         next?.let { runCatching { startActivity(it) } }
@@ -481,6 +505,7 @@ class CinemaIntroActivity : ComponentActivity() {
         ttsReady.complete(false)
         ttsDone.complete(Unit)
         runCatching { tts?.stop(); tts?.shutdown() }
+        runCatching { clip?.release() }
         runCatching { gong?.stop(); gong?.release() }
         super.onDestroy()
     }

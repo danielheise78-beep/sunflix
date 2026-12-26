@@ -41,6 +41,9 @@ object Platform {
     @Synchronized
     fun stopSpeaking() { speaking?.destroy(); speaking = null }
 
+    /** Hörprobe der Kinostimme: Den Kino-Vorfilm gibt es unter Windows nicht. */
+    fun playClip(file: java.io.File) {}
+
     /** Titelmusik: unter Windows (noch) nicht. */
     fun playTheme(context: android.content.Context, url: String?) {}
 }

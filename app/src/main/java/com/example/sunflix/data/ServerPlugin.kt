@@ -27,6 +27,8 @@ object ServerPlugin {
         /** "server" = eigener Docker-Container, sonst Emby-Plugin */
         val kind: String = "plugin",
         val christmasServer: Boolean = false,
+        /** Kinostimme für den Vorfilm */
+        val voice: Boolean = false,
     )
 
     /** Adresse des Docker-Containers, falls gefunden (sonst läuft alles über das Emby-Plugin). */
@@ -84,6 +86,7 @@ object ServerPlugin {
         youTubeChannels = o.optJSONArray("YouTubeChannels")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
         kind = o.optString("Kind").ifBlank { "plugin" },
         christmasServer = o.optBoolean("ChristmasServer"),
+        voice = o.optBoolean("Voice"),
     )
 
     private fun c(): EmbyClient = client ?: throw EmbyException("Nicht mit dem Server verbunden")
@@ -126,6 +129,13 @@ object ServerPlugin {
 
     /** 🏆 Familien-Liga (nur Sunflix-Server): GET ohne body, POST mit body. */
     fun leagueBlocking(body: JSONObject? = null): String = c().pluginBlocking("/League", body, 15_000, base)
+
+    /** 🎙 Kinostimme (nur Sunflix-Server): Text → WAV. */
+    fun voiceBlocking(text: String): ByteArray {
+        val r = JSONObject(c().pluginBlocking("/Voice", JSONObject().put("Text", text), 25_000, base))
+        r.optString("Error").takeIf { it.isNotBlank() && it != "null" }?.let { throw EmbyException(it) }
+        return java.util.Base64.getDecoder().decode(r.getString("Audio"))
+    }
 
     /** Song-Erkennung: MP3-Schnipsel an den Server, der fragt AudD. Liefert die AudD-Antwort. */
     fun songIdBlocking(audio: ByteArray): JSONObject {

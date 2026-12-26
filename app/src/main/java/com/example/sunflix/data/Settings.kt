@@ -93,7 +93,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("cinemaIntro", true)
         set(v) = prefs.edit { putBoolean("cinemaIntro", v) }
 
-    /** 🍿 Kino-Vorfilm: gesprochene Ansage (Systemstimme – klingt je nach Gerät blechern, daher aus) */
+    /** 🍿 Kino-Vorfilm: gesprochene Ansage (Kinostimme vom Sunflix-Server, sonst Systemstimme – die klingt je nach Gerät blechern, daher aus) */
     var cinemaVoice: Boolean
         get() = prefs.getBoolean("cinemaVoice", false)
         set(v) = prefs.edit { putBoolean("cinemaVoice", v) }

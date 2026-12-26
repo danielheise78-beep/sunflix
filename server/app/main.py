@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, christmas, db, quality, services
+from . import ai, christmas, db, quality, services, voice
 
 VERSION = os.environ.get("SUNFLIX_VERSION", "dev")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -329,6 +329,7 @@ async def info(request: Request):
         "ChristmasServer": db.get("xmas_enabled") == "1",
         "League": True,
         "Quality": True,
+        "Voice": voice.available(),
     }
 
 
@@ -425,6 +426,22 @@ async def song_id(request: Request):
         return {"Status": r.status_code, "Body": r.text}
     except Exception as e:
         return {"Status": 502, "Body": f"AudD nicht erreichbar: {e}"}
+
+
+@app.post("/Sunflix/Voice")
+async def voice_endpoint(request: Request):
+    """🎙 Ansage für den Kino-Vorfilm als WAV (Base64)."""
+    await app_user(request)
+    if not voice.available():
+        return {"Error": "Auf diesem Server ist keine Stimme installiert"}
+    text = voice.clean(str((await request.json()).get("Text") or ""))
+    if not text:
+        return {"Error": "Kein Text"}
+    try:
+        return {"Audio": base64.b64encode(await voice.speak(text)).decode()}
+    except Exception as e:
+        log.error("Kinostimme: %s", e)
+        return {"Error": "Die Ansage konnte nicht gesprochen werden"}
 
 
 YT_ALLOWED = ("/search?", "/videos?", "/channels?", "/playlistItems?", "/videoCategories?")

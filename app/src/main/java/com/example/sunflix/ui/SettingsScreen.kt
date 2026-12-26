@@ -318,7 +318,21 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Choice("Kino-Vorfilm vor Filmen zeigen", cinema) { cinema = !cinema; settings.cinemaIntro = cinema }
                     var voice by remember { mutableStateOf(settings.cinemaVoice) }
-                    if (cinema) Choice("Gesprochene Ansage (Systemstimme)", voice) { voice = !voice; settings.cinemaVoice = voice }
+                    val deep = com.example.sunflix.data.ServerPlugin.info?.voice == true
+                    if (cinema) Choice(if (deep) "Gesprochene Ansage (tiefe Kinostimme)" else "Gesprochene Ansage (Systemstimme)", voice) { voice = !voice; settings.cinemaVoice = voice }
+                    if (cinema && voice) {
+                        val voiceScope = androidx.compose.runtime.rememberCoroutineScope()
+                        var loading by remember { mutableStateOf(false) }
+                        TextButton(enabled = !loading, modifier = Modifier.tvFocus(RoundedCornerShape(10.dp)), onClick = {
+                            loading = true
+                            voiceScope.launch {
+                                val text = com.example.sunflix.data.CinemaVoice.text("Dein Lieblingsfilm")
+                                val file = com.example.sunflix.data.CinemaVoice.file(context, text)
+                                if (file != null) com.example.sunflix.data.Platform.playClip(file) else com.example.sunflix.data.Platform.speak(context, text)
+                                loading = false
+                            }
+                        }) { Text(if (loading) "Lädt …" else "🔊 Probe hören") }
+                    }
                 }
 
             }

@@ -50,6 +50,20 @@ object Platform {
         }
     }
 
+    private var clip: android.media.MediaPlayer? = null
+
+    /** Tonaufnahme einmal abspielen (z. B. Hörprobe der Kinostimme). */
+    fun playClip(file: java.io.File) {
+        runCatching { clip?.release() }
+        clip = runCatching {
+            android.media.MediaPlayer().apply {
+                setDataSource(file.path)
+                setOnCompletionListener { it.release(); if (clip === it) clip = null }
+                prepare(); start()
+            }
+        }.getOrNull()
+    }
+
     fun stopSpeaking() {
         if (toSay != null) toSay = ""                       // Stimme startet noch → dann nichts mehr sagen
         else runCatching { voice?.stop() }
