@@ -79,6 +79,10 @@ fun main() {
     com.example.sunflix.ui.CoverArt.load(context)
     BackgroundSync.schedule(context)
 
+    val intro = Settings(context).startAnimation
+    val introSound = com.example.sunflix.ui.IntroSound(context)
+    if (intro) introSound.prepare()
+
     application {
         val store = remember { SessionStore(context) }
         val icon = remember {
@@ -120,10 +124,8 @@ fun main() {
                     ) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                             Box(Modifier.fillMaxSize()) {
-                                SunflixApp(store)
+                                com.example.sunflix.ui.WithIntro(intro, onSound = introSound::play) { SunflixApp(store) }
                                 if (!KidsMode.active) com.example.sunflix.ui.SkinEffect(SkinState.current)
-                                var splash by remember { mutableStateOf(Settings(context).startAnimation) }
-                                if (splash) com.example.sunflix.ui.SplashOverlay { splash = false }
                                 // Eingebauter Player über allem
                                 Playback.current?.let { req ->
                                     androidx.compose.runtime.key(req) { PlayerOverlay(req) { Playback.close() } }

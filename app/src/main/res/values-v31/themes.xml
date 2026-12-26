@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ zeigt sonst erst das App-Symbol und dann die eigene Animation -->
+    <style name="Theme.Sunflix" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sunflix_start</item>
+        <item name="android:windowSplashScreenBackground">@color/sunflix_start</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

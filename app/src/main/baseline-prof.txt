@@ -1,0 +1,6 @@
+HSPLcom/example/sunflix/ui/**->**(**)**
+HSPLcom/example/sunflix/data/**->**(**)**
+HSPLcom/example/sunflix/MainActivity**->**(**)**
+HSPLcom/example/sunflix/AppRoot**->**(**)**
+Lcom/example/sunflix/ui/**;
+Lcom/example/sunflix/data/**;

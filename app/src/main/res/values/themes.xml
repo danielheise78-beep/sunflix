@@ -2,6 +2,6 @@
 <resources>
 
     <style name="Theme.Sunflix" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/sunflix_night</item>
+        <item name="android:windowBackground">@color/sunflix_start</item>
     </style>
 </resources>

@@ -108,6 +108,8 @@ class MainActivity : ComponentActivity() {
         ) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+        val introSound = com.example.sunflix.ui.IntroSound(applicationContext)
+        if (showSplash) introSound.prepare()
         enableEdgeToEdge()
         enterFullscreen()
         com.example.sunflix.data.ServerKind.init(this)
@@ -125,10 +127,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize()) {
-                        SunflixApp(store)
-                        // Start-Animation mit Klang
-                        var splash by remember { mutableStateOf(showSplash) }
-                        if (splash) com.example.sunflix.ui.SplashOverlay { splash = false }
+                        com.example.sunflix.ui.WithIntro(showSplash, onSound = introSound::play) { SunflixApp(store) }
                         // Effekt des Skins: Schnee, Feuerwerk oder Kino-Vorhang (lassen Berührungen durch)
                         if (!com.example.sunflix.data.KidsMode.active) com.example.sunflix.ui.SkinEffect(SkinState.current)
                     }

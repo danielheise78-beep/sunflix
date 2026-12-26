@@ -8,4 +8,6 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="sunflix_night">#FF1B1530</color>
+    <!-- Erstes Bild beim Start, gleich wie IntroBackground -->
+    <color name="sunflix_start">#FF08080C</color>
 </resources>

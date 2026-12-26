@@ -195,11 +195,11 @@ private fun Header(client: EmbyClient, s: EmbyItem, next: EmbyItem?, all: List<E
                 )
             }
             TrailerButton(client, s)
+            WatchedButton(client, s, all)
             MoreButton(more) { more = !more }
         }
         if (mapOpen) FilmMapDialog(client, s.id, s.name) { mapOpen = false }
         MorePanel(more) {
-            WatchedButton(client, s, all)
             PillButton(if (fav) "★ Favorit" else "☆ Favorit", {
                 scope.launch { runCatching { client.setFavorite(s.id, !fav) }.onSuccess { fav = !fav } }
             })

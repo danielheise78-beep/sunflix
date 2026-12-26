@@ -87,8 +87,8 @@ fun WatchedButton(client: EmbyClient, item: EmbyItem, episodes: List<EmbyItem>? 
     PillButton(
         when {
             busy -> "Markiere …"
-            episodes == null -> if (played) "✓ Gesehen" else "○ Als gesehen markieren"
-            else -> if (played) "✓ $what gesehen" else if (what == "Serie") "○ Serie als gesehen markieren" else "○ $what gesehen"
+            episodes == null || what == "Serie" -> if (played) "✓ Gesehen" else "○ Bereits gesehen"
+            else -> if (played) "✓ $what gesehen" else "○ $what gesehen"
         },
         { if (!busy) { if (episodes == null) run() else ask = true } }
     )
